@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#08103e">
+<title>Поле Чудесес</title>
+<link rel="icon" href="img/logo.webp">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ВКЛЮЧЕНИЕ ТЕЛЕВИЗОРА -->
+  <section id="scrBoot" class="screen show">
+    <div class="bars"></div>
+    <div class="boot-box">
+      <div class="boot-ch">ЧУД-ТВ · 1 программа</div>
+      <div class="boot-time">ПЯТНИЦА 19:45</div>
+      <button id="btnPower" class="power" aria-label="Включить телевизор"><svg viewBox="0 0 24 24"><path d="M12 3v9" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M7 6.5a8 8 0 1 0 10 0" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg></button>
+      <div class="boot-hint blink">НАЖМИ, ЧТОБЫ ВКЛЮЧИТЬ ТЕЛЕВИЗОР</div>
+    </div>
+  </section>
+
+  <!-- ЗАСТАВКА / МЕНЮ -->
+  <section id="scrTitle" class="screen">
+    <div class="studio-bg"></div>
+    <div class="bulbs"></div>
+    <div class="osd osd-play">PLAY <i class="tri"></i></div>
+    <div class="osd osd-time" id="osdTime">SP 0:00:00</div>
+    <div class="title-wrap">
+      <div class="kapital">капитал-шоу</div>
+      <img class="logo" src="img/logo.webp" alt="Поле Чудесес" draggable="false">
+      <div class="host-peek">
+        <img src="img/host.jpg" alt="" draggable="false">
+        <div class="peek-bubble" id="peekText">Добрый вечер-чер!</div>
+      </div>
+      <label class="name-row">Игрок:
+        <input id="inpName" type="text" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Ваше имя">
+      </label>
+      <button id="btnPlay" class="btn btn-big">ИГРАТЬ</button>
+      <div class="btn-row">
+        <button id="btnMuseum" class="btn">МУЗЕЙ</button>
+        <button id="btnRules" class="btn">ПРАВИЛА</button>
+        <button id="btnSound" class="btn btn-ico" aria-label="Звук"></button>
+      </div>
+      <div class="rank" id="rankLine"></div>
+      <div class="copy">© 1995 Телекомпания «ЧУД-ТВ-ТВ». Все совпадения случайны-ны.</div>
+    </div>
+  </section>
+
+  <!-- ИГРА -->
+  <section id="scrGame" class="screen">
+    <div class="studio-bg dim"></div>
+    <header class="topbar">
+      <div class="chan">ЧУД-ТВ</div>
+      <div class="round" id="roundTitle">ПЕРВЫЙ ТУР</div>
+      <button id="btnSound2" class="tb-btn" aria-label="Звук"></button>
+      <button id="btnMenu" class="tb-btn" aria-label="Меню"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button>
+    </header>
+
+    <div class="host" id="hostBox">
+      <div class="host-pic"><img src="img/host.jpg" alt="" draggable="false"></div>
+      <div class="bubble"><b>Леонид Усатыч</b><span id="hostText"></span><i class="tap" id="tapHint"></i></div>
+    </div>
+
+    <div class="question">
+      <div class="topic" id="topic"></div>
+      <div class="qtext" id="qtext"></div>
+    </div>
+
+    <div class="board" id="board"></div>
+
+    <div class="players" id="players"></div>
+
+    <div class="stage" id="stage">
+      <div class="wheel-layer" id="wheelLayer">
+        <div class="wheel-box" id="wheelBox">
+          <canvas id="wheel"></canvas>
+          <div class="hub" id="hub"><svg viewBox="0 0 64 32"><path d="M32 12c-4-8-14-9-19-3-3 4-7 5-11 2 1 9 9 15 18 13 6-1 10-5 12-9 2 4 6 8 12 9 9 2 17-4 18-13-4 3-8 2-11-2-5-6-15-5-19 3z" fill="#1a1208"/></svg></div>
+          <div class="pointer" id="pointer"></div>
+        </div>
+        <div class="actions" id="actions">
+          <button id="btnSpin" class="btn btn-big">КРУТИТЬ БАРАБАН</button>
+          <button id="btnWord" class="btn">НАЗВАТЬ СЛОВО</button>
+        </div>
+      </div>
+      <div class="keys-layer" id="keysLayer">
+        <div class="banner" id="banner"></div>
+        <div class="timer" id="timer"><i id="timerBar"></i></div>
+        <div class="keyboard" id="keyboard"></div>
+        <div class="entry-row" id="entryRow">
+          <button id="btnBack" class="btn" aria-label="Стереть"><svg viewBox="0 0 28 24"><path d="M9 4h15a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H9l-7-8z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M13 9l6 6M19 9l-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+          <button id="btnCancel" class="btn">ОТМЕНА</button>
+          <button id="btnOk" class="btn btn-ok">ГОТОВО</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- МУЗЕЙ -->
+  <section id="scrMuseum" class="screen">
+    <div class="studio-bg dim"></div>
+    <div class="panel">
+      <h2>МУЗЕЙ ПРИЗОВ-ЗОВ</h2>
+      <div class="stats" id="stats"></div>
+      <div class="prizes" id="prizeGrid"></div>
+      <button class="btn btn-big" data-nav="title">НАЗАД</button>
+    </div>
+  </section>
+
+  <!-- ПРАВИЛА -->
+  <section id="scrRules" class="screen">
+    <div class="studio-bg dim"></div>
+    <div class="panel">
+      <h2>ПРАВИЛА</h2>
+      <div class="rules">
+        <p>Вы — участник капитал-шоу <b>«Поле Чудесес»</b>. Ведущий Леонид Усатыч загадывает слово. Крутите барабан и называйте буквы.</p>
+        <ul>
+          <li><b>Число</b> — столько очков за каждую открытую букву.</li>
+          <li><b class="s-b">Б</b> — банкрот: очки тура сгорают, ход переходит.</li>
+          <li><b class="s-0">0</b> — ноль: просто переход хода.</li>
+          <li><b class="s-x">x2</b> — угадаете букву, очки удвоятся.</li>
+          <li><b class="s-p">+</b> — откройте любую клетку на табло.</li>
+          <li><b class="s-pr">П</b> — сектор «Приз»: чёрный ящик или игра на 2000.</li>
+        </ul>
+        <p>Три буквы подряд — выносят <b>две шкатулки</b>, в одной из них деньги.</p>
+        <p>Знаете ответ — жмите <b>«Назвать слово»</b>. Ошибётесь — покинете игру!</p>
+        <p>Победите в туре и финале — вас ждёт <b>суперигра</b> и АВТОМОБИЛЬ.</p>
+        <p class="hint">Подсказка: нажмите на ведущего, чтобы он говорил быстрее.</p>
+      </div>
+      <button class="btn btn-big" data-nav="title">ПОНЯТНО</button>
+    </div>
+  </section>
+
+  <!-- ОВЕРЛЕИ -->
+  <div id="overlay" class="overlay"><div class="dlg" id="dlg"></div></div>
+  <div id="adBreak" class="overlay ad"></div>
+  <div id="confetti"></div>
+
+  <!-- ЭФФЕКТ КИНЕСКОПА -->
+  <div id="crt"><div class="scan"></div><div class="vig"></div><div class="roll"></div></div>
+  <div id="snow"></div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/sfx.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

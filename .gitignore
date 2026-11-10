@@ -1,0 +1,11 @@
+# временные файлы сборки и инструменты
+.build/
+.toolchain/
+# ключи подписи в репозиторий не кладём
+keystore/
+*.pk8
+*.pem
+*.jks
+*.keystore
+node_modules/
+__pycache__/
