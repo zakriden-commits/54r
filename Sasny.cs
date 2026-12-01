@@ -96,8 +96,7 @@ public class SasnyTrainer : Script
         WeaponHash.RPG, WeaponHash.GrenadeLauncher, WeaponHash.Minigun,
         WeaponHash.Firework, WeaponHash.Railgun, WeaponHash.HomingLauncher,
         WeaponHash.Grenade, WeaponHash.StickyBomb, WeaponHash.ProximityMine,
-        WeaponHash.BZGas, WeaponHash.Molotov, WeaponHash.SmokeGrenade, WeaponHash.PetrolCan,
-        WeaponHash.Parachute
+        WeaponHash.BZGas, WeaponHash.Molotov, WeaponHash.SmokeGrenade, WeaponHash.PetrolCan
     };
 
     private class MenuItem
@@ -127,6 +126,7 @@ public class SasnyTrainer : Script
     {
         Tick += OnTick;
         KeyDown += OnKeyDown;
+        ShowHint("SASNY V1.0 загружен!\nНажмите [F8], чтобы открыть меню.", 7000);
     }
 
     private void ShowHint(string text, int durationMs = 10000)
@@ -402,7 +402,7 @@ public class SasnyTrainer : Script
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.KeyCode == Keys.F5)
+        if (e.KeyCode == Keys.F8)
         {
             menuOpen = !menuOpen;
             return;
@@ -753,7 +753,7 @@ public class SasnyTrainer : Script
         ).Draw();
 
         new TextElement(
-            "Стрелки: выбор | Enter: ОК | Backspace: назад | F5: скрыть",
+            "Стрелки: выбор | Enter: ОК | Backspace: назад | F8: скрыть",
             new PointF(x + width / 2f, footY + 4f),
             0.25f,
             Color.FromArgb(190, 170, 185, 205),
