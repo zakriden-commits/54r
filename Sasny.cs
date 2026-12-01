@@ -23,6 +23,7 @@ public class SasnyTrainer : Script
     private string hintText = "";
     private int hintEndTime = 0;
     private bool firstTick = true;
+    private Action pendingAction = null;
 
     // --- Функции: Игрок ---
     private bool godMode = false;
@@ -900,7 +901,7 @@ public class SasnyTrainer : Script
         {
             if (selectedIndex >= 0 && selectedIndex < items.Count && items[selectedIndex].OnActivate != null)
             {
-                items[selectedIndex].OnActivate();
+                pendingAction = items[selectedIndex].OnActivate;
             }
         }
         else if (e.KeyCode == Keys.Back || e.KeyCode == Keys.NumPad0)
@@ -915,6 +916,13 @@ public class SasnyTrainer : Script
         {
             firstTick = false;
             ShowHint("SASNY V1.2 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
+        }
+
+        if (pendingAction != null)
+        {
+            Action act = pendingAction;
+            pendingAction = null;
+            act();
         }
 
         UpdatePlayerFeatures();
