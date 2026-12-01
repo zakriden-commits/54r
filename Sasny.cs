@@ -9,8 +9,11 @@ using GTA.Native;
 public class SasnyTrainer : Script
 {
     // --- Состояние меню ---
+    // 0 = Главное, 1 = Игрок, 2 = Оружие, 3 = Машины, 4 = Выбор авто, 5 = Цвет авто,
+    // 6 = Скины, 7 = Скины: Люди, 8 = Скины: Животные, 9 = Настройка скина,
+    // 10 = Толпа, 11 = Толпа: Выбор человека, 12 = Толпа: Выбор животного
     private bool menuOpen = false;
-    private int currentMenu = 0; // 0 = Главное, 1 = Игрок, 2 = Оружие, 3 = Машины, 4 = Выбор авто, 5 = Цвет авто
+    private int currentMenu = 0;
     private int selectedIndex = 0;
     private int scrollOffset = 0;
     private const int MaxVisibleItems = 10;
@@ -26,6 +29,8 @@ public class SasnyTrainer : Script
     private bool neverWanted = false;
     private bool flyMode = false;
     private bool ragdollMode = false;
+    private bool slowMoEnabled = false;
+    private bool slowMoActive = false;
     private bool wasJumping = false;
 
     // --- Функции: Оружие ---
@@ -37,6 +42,23 @@ public class SasnyTrainer : Script
     private bool carGodMode = false;
     private bool rainbowCar = false;
     private float rainbowHue = 0f;
+
+    // --- Настройка скина ---
+    private int hairStyle = 0;
+    private int hairColor = 0;
+    private int beardStyle = 0;
+    private int beardColor = 0;
+    private int topStyle = 0;
+    private int legsStyle = 0;
+    private int shoesStyle = 0;
+    private int hatStyle = 0;
+
+    // --- Толпа ---
+    private string selectedCrowdModel = "s_m_y_swat_01";
+    private string selectedCrowdName = "Спецназ SWAT";
+    private bool selectedCrowdIsAnimal = false;
+    private readonly List<Ped> allies = new List<Ped>();
+    private readonly List<Ped> enemies = new List<Ped>();
 
     // --- Список машин для спавна (GTA V Legacy) ---
     private readonly List<Tuple<string, string>> vehicleList = new List<Tuple<string, string>>
@@ -74,6 +96,50 @@ public class SasnyTrainer : Script
         Tuple.Create("Hydra (Истребитель)", "hydra"),
         Tuple.Create("Lazer (Истребитель)", "lazer"),
         Tuple.Create("BMX (Велосипед)", "bmx")
+    };
+
+    // --- Список скинов: Люди ---
+    private readonly List<Tuple<string, string>> humanSkins = new List<Tuple<string, string>>
+    {
+        Tuple.Create("Франклин", "player_one"),
+        Tuple.Create("Майкл", "player_zero"),
+        Tuple.Create("Тревор", "player_two"),
+        Tuple.Create("Онлайн Мужчина (Кастом)", "mp_m_freemode_01"),
+        Tuple.Create("Онлайн Женщина (Кастом)", "mp_f_freemode_01"),
+        Tuple.Create("Спецназ SWAT", "s_m_y_swat_01"),
+        Tuple.Create("Военный", "s_m_y_marine_01"),
+        Tuple.Create("Агент ФБР", "mp_m_fibsec_01"),
+        Tuple.Create("Полицейский", "s_m_y_cop_01"),
+        Tuple.Create("Телохранитель", "s_m_m_highsec_01"),
+        Tuple.Create("Бандит Ballas", "g_m_y_ballasout_01"),
+        Tuple.Create("Бандит Families", "g_m_y_famca_01"),
+        Tuple.Create("Бандит Vagos", "g_m_y_mexgoon_01"),
+        Tuple.Create("Клоун", "s_m_y_clown_01"),
+        Tuple.Create("Инопланетянин", "s_m_m_movalien_01"),
+        Tuple.Create("Космонавт", "s_m_m_movspace_01"),
+        Tuple.Create("Бизнесмен", "a_m_y_business_01"),
+        Tuple.Create("Пожарный", "s_m_y_fireman_01"),
+        Tuple.Create("Медик", "s_m_m_paramedic_01")
+    };
+
+    // --- Список скинов: Животные ---
+    private readonly List<Tuple<string, string>> animalSkins = new List<Tuple<string, string>>
+    {
+        Tuple.Create("Собака Чоп", "a_c_chop"),
+        Tuple.Create("Ротвейлер", "a_c_rottweiler"),
+        Tuple.Create("Хаски", "a_c_husky"),
+        Tuple.Create("Ретривер", "a_c_retriever"),
+        Tuple.Create("Пудель", "a_c_poodle"),
+        Tuple.Create("Кот", "a_c_cat_01"),
+        Tuple.Create("Пума (Хищник)", "a_c_mtlion"),
+        Tuple.Create("Койот", "a_c_coyote"),
+        Tuple.Create("Олень", "a_c_deer"),
+        Tuple.Create("Кабан", "a_c_boar"),
+        Tuple.Create("Корова", "a_c_cow"),
+        Tuple.Create("Свинья", "a_c_pig"),
+        Tuple.Create("Обезьяна", "a_c_chimp"),
+        Tuple.Create("Курица", "a_c_hen"),
+        Tuple.Create("Чайка", "a_c_seagull")
     };
 
     // --- Список всех основных пушек GTA V Legacy ---
@@ -125,7 +191,7 @@ public class SasnyTrainer : Script
     {
         Tick += OnTick;
         KeyDown += OnKeyDown;
-        ShowHint("SASNY V1.0 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
+        ShowHint("SASNY V1.1 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
     }
 
     private void ShowHint(string text, int durationMs = 10000)
@@ -143,6 +209,8 @@ public class SasnyTrainer : Script
             items.Add(new MenuItem("Игрок  >", () => OpenSubMenu(1)));
             items.Add(new MenuItem("Оружие  >", () => OpenSubMenu(2)));
             items.Add(new MenuItem("Машины  >", () => OpenSubMenu(3)));
+            items.Add(new MenuItem("Скины  >", () => OpenSubMenu(6)));
+            items.Add(new MenuItem("Толпа  >", () => OpenSubMenu(10)));
         }
         else if (currentMenu == 1) // Игрок
         {
@@ -223,12 +291,26 @@ public class SasnyTrainer : Script
                 }
             }));
 
-            items.Add(new MenuItem("Режим Ragdoll (клавиша P)", () => ragdollMode, () =>
+            items.Add(new MenuItem("Режим Ragdoll (клавиша O)", () => ragdollMode, () =>
             {
                 ragdollMode = !ragdollMode;
                 if (ragdollMode)
                 {
-                    ShowHint("Режим Ragdoll включён!\nНажмите клавишу [P], чтобы упасть в рэгдолл.", 10000);
+                    ShowHint("Режим Ragdoll включён!\nНажмите клавишу [O], чтобы упасть в рэгдолл.", 10000);
+                }
+            }));
+
+            items.Add(new MenuItem("Slow-Mo (клавиша I)", () => slowMoEnabled, () =>
+            {
+                slowMoEnabled = !slowMoEnabled;
+                if (slowMoEnabled)
+                {
+                    ShowHint("Slow-Mo включён!\nНажмите [I], чтобы замедлить время.\nЕщё раз [I] — вернуть обычную скорость.", 10000);
+                }
+                else
+                {
+                    slowMoActive = false;
+                    Game.TimeScale = 1.0f;
                 }
             }));
         }
@@ -322,6 +404,103 @@ public class SasnyTrainer : Script
             items.Add(new MenuItem("Зелёный", () => SetCarColor(25, 200, 60, "Зелёный")));
             items.Add(new MenuItem("Оранжевый", () => SetCarColor(255, 120, 10, "Оранжевый")));
         }
+        else if (currentMenu == 6) // Скины
+        {
+            items.Add(new MenuItem("Скины: Люди  >", () => OpenSubMenu(7)));
+            items.Add(new MenuItem("Скины: Животные  >", () => OpenSubMenu(8)));
+            items.Add(new MenuItem("Настройка скина (Волосы/Одежда)  >", () => OpenSubMenu(9)));
+        }
+        else if (currentMenu == 7) // Скины: Люди
+        {
+            foreach (var entry in humanSkins)
+            {
+                string name = entry.Item1;
+                string modelName = entry.Item2;
+                items.Add(new MenuItem(name, () => ChangePlayerSkin(modelName, name)));
+            }
+        }
+        else if (currentMenu == 8) // Скины: Животные
+        {
+            foreach (var entry in animalSkins)
+            {
+                string name = entry.Item1;
+                string modelName = entry.Item2;
+                items.Add(new MenuItem(name, () => ChangePlayerSkin(modelName, name)));
+            }
+        }
+        else if (currentMenu == 9) // Настройка скина
+        {
+            items.Add(new MenuItem("Волосы / Причёска [" + hairStyle + "]", () => CycleComponent(2, ref hairStyle, "Причёска")));
+            items.Add(new MenuItem("Цвет волос [" + hairColor + "]", () =>
+            {
+                hairColor = (hairColor + 1) % 64;
+                Function.Call((Hash)0x4CFFC65454C93A49, Game.Player.Character.Handle, hairColor, hairColor);
+                ShowHint("Цвет волос: " + hairColor + "\n(Лучше всего работает на Онлайн-скине)", 4000);
+            }));
+            items.Add(new MenuItem("Борода [" + beardStyle + "]", () =>
+            {
+                beardStyle = (beardStyle + 1) % 29;
+                Function.Call(Hash.SET_PED_HEAD_OVERLAY, Game.Player.Character.Handle, 1, beardStyle, 1.0f);
+                Function.Call((Hash)0x497BF74A7B9CB952, Game.Player.Character.Handle, 1, 1, beardColor, beardColor);
+                ShowHint("Борода: " + beardStyle + "\n(Работает на Онлайн-скине)", 4000);
+            }));
+            items.Add(new MenuItem("Цвет бороды [" + beardColor + "]", () =>
+            {
+                beardColor = (beardColor + 1) % 64;
+                Function.Call((Hash)0x497BF74A7B9CB952, Game.Player.Character.Handle, 1, 1, beardColor, beardColor);
+                ShowHint("Цвет бороды: " + beardColor, 3000);
+            }));
+            items.Add(new MenuItem("Костюм / Верх [" + topStyle + "]", () => CycleComponent(11, ref topStyle, "Верх / Костюм")));
+            items.Add(new MenuItem("Штаны [" + legsStyle + "]", () => CycleComponent(4, ref legsStyle, "Штаны")));
+            items.Add(new MenuItem("Обувь [" + shoesStyle + "]", () => CycleComponent(6, ref shoesStyle, "Обувь")));
+            items.Add(new MenuItem("Головной убор [" + hatStyle + "]", () => CycleProp(0, ref hatStyle, "Головной убор")));
+            items.Add(new MenuItem("Случайный образ (Рандом)", () =>
+            {
+                Function.Call(Hash.SET_PED_RANDOM_COMPONENT_VARIATION, Game.Player.Character.Handle, false);
+                ShowHint("Применён случайный образ!", 3000);
+            }));
+        }
+        else if (currentMenu == 10) // Толпа
+        {
+            items.Add(new MenuItem("Выбран: " + selectedCrowdName, () => OpenSubMenu(11)));
+            items.Add(new MenuItem("Выбрать человека  >", () => OpenSubMenu(11)));
+            items.Add(new MenuItem("Выбрать животное  >", () => OpenSubMenu(12)));
+            items.Add(new MenuItem("Заспавнить ЗА МЕНЯ [" + allies.Count + "]", () => SpawnCrowdPed(true)));
+            items.Add(new MenuItem("Заспавнить ПРОТИВ МЕНЯ [" + enemies.Count + "]", () => SpawnCrowdPed(false)));
+            items.Add(new MenuItem("Убрать всю толпу (Очистить)", () => ClearCrowd()));
+        }
+        else if (currentMenu == 11) // Толпа: Люди
+        {
+            foreach (var entry in humanSkins)
+            {
+                string name = entry.Item1;
+                string modelName = entry.Item2;
+                items.Add(new MenuItem(name, () =>
+                {
+                    selectedCrowdModel = modelName;
+                    selectedCrowdName = name;
+                    selectedCrowdIsAnimal = false;
+                    ShowHint("Для толпы выбран: " + name, 3000);
+                    OpenSubMenu(10);
+                }));
+            }
+        }
+        else if (currentMenu == 12) // Толпа: Животные
+        {
+            foreach (var entry in animalSkins)
+            {
+                string name = entry.Item1;
+                string modelName = entry.Item2;
+                items.Add(new MenuItem(name, () =>
+                {
+                    selectedCrowdModel = modelName;
+                    selectedCrowdName = name;
+                    selectedCrowdIsAnimal = true;
+                    ShowHint("Для толпы выбрано: " + name, 3000);
+                    OpenSubMenu(10);
+                }));
+            }
+        }
 
         return items;
     }
@@ -335,6 +514,13 @@ public class SasnyTrainer : Script
             case 3: return "МАШИНЫ";
             case 4: return "ВЫБОР МАШИНЫ";
             case 5: return "ЦВЕТ МАШИНЫ";
+            case 6: return "СКИНЫ";
+            case 7: return "СКИНЫ: ЛЮДИ";
+            case 8: return "СКИНЫ: ЖИВОТНЫЕ";
+            case 9: return "НАСТРОЙКА СКИНА";
+            case 10: return "ТОЛПА";
+            case 11: return "ТОЛПА: ЛЮДИ";
+            case 12: return "ТОЛПА: ЖИВОТНЫЕ";
             default: return "ГЛАВНОЕ МЕНЮ";
         }
     }
@@ -352,6 +538,14 @@ public class SasnyTrainer : Script
         {
             OpenSubMenu(3);
         }
+        else if (currentMenu == 7 || currentMenu == 8 || currentMenu == 9)
+        {
+            OpenSubMenu(6);
+        }
+        else if (currentMenu == 11 || currentMenu == 12)
+        {
+            OpenSubMenu(10);
+        }
         else if (currentMenu > 0)
         {
             OpenSubMenu(0);
@@ -360,6 +554,120 @@ public class SasnyTrainer : Script
         {
             menuOpen = false;
         }
+    }
+
+    private void ChangePlayerSkin(string modelName, string displayName)
+    {
+        Model model = new Model(modelName);
+        model.Request(2000);
+        if (!model.IsLoaded)
+        {
+            ShowHint("Не удалось загрузить скин: " + displayName, 3000);
+            return;
+        }
+
+        Game.Player.ChangeModel(model);
+        model.MarkAsNoLongerNeeded();
+        hairStyle = 0; beardStyle = 0; topStyle = 0; legsStyle = 0; shoesStyle = 0; hatStyle = 0;
+        ShowHint("Скин изменён: " + displayName, 4000);
+    }
+
+    private void CycleComponent(int componentId, ref int currentVal, string label)
+    {
+        Ped ped = Game.Player.Character;
+        int max = Function.Call<int>(Hash.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS, ped.Handle, componentId);
+        if (max <= 0)
+        {
+            ShowHint(label + ": недоступно для этого скина", 3000);
+            return;
+        }
+        currentVal = (currentVal + 1) % max;
+        Function.Call(Hash.SET_PED_COMPONENT_VARIATION, ped.Handle, componentId, currentVal, 0, 0);
+        ShowHint(label + ": " + currentVal + " / " + max, 2500);
+    }
+
+    private void CycleProp(int propId, ref int currentVal, string label)
+    {
+        Ped ped = Game.Player.Character;
+        int max = Function.Call<int>(Hash.GET_NUMBER_OF_PED_PROP_DRAWABLE_VARIATIONS, ped.Handle, propId);
+        if (max <= 0)
+        {
+            ShowHint(label + ": недоступно для этого скина", 3000);
+            return;
+        }
+        currentVal = (currentVal + 1) % max;
+        Function.Call(Hash.SET_PED_PROP_INDEX, ped.Handle, propId, currentVal, 0, true);
+        ShowHint(label + ": " + currentVal + " / " + max, 2500);
+    }
+
+    private void SpawnCrowdPed(bool isAlly)
+    {
+        Ped playerPed = Game.Player.Character;
+        Model model = new Model(selectedCrowdModel);
+        model.Request(2000);
+        if (!model.IsLoaded)
+        {
+            ShowHint("Не удалось загрузить: " + selectedCrowdName, 3000);
+            return;
+        }
+
+        Random rnd = new Random();
+        float offsetX = (float)(rnd.NextDouble() * 4.0 - 2.0);
+        float offsetY = (float)(rnd.NextDouble() * 4.0 - 2.0);
+        Vector3 spawnPos = playerPed.Position + playerPed.ForwardVector * 3.5f + new Vector3(offsetX, offsetY, 0f);
+
+        Ped npc = World.CreatePed(model, spawnPos);
+        model.MarkAsNoLongerNeeded();
+
+        if (npc == null) return;
+
+        npc.MaxHealth = 300;
+        npc.Health = 300;
+        Function.Call(Hash.SET_PED_COMBAT_ABILITY, npc.Handle, 2);
+
+        if (isAlly)
+        {
+            int playerGroup = Function.Call<int>(Hash.GET_PLAYER_GROUP, Game.Player.Handle);
+            Function.Call(Hash.SET_PED_AS_GROUP_MEMBER, npc.Handle, playerGroup);
+            Function.Call(Hash.SET_PED_NEVER_LEAVES_GROUP, npc.Handle, true);
+            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 46, true);
+            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 5, true);
+
+            if (!selectedCrowdIsAnimal)
+            {
+                npc.Weapons.Give(WeaponHash.Pistol, 999, false, true);
+                npc.Weapons.Give(WeaponHash.Unarmed, 1, true, true);
+            }
+
+            allies.Add(npc);
+            ShowHint("Союзник заспавнен: " + selectedCrowdName + " (Всего: " + allies.Count + ")", 3000);
+        }
+        else
+        {
+            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 46, true);
+            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 5, true);
+            Function.Call(Hash.TASK_COMBAT_PED, npc.Handle, playerPed.Handle, 0, 16);
+
+            enemies.Add(npc);
+            ShowHint("Враг заспавнен: " + selectedCrowdName + " (Всего: " + enemies.Count + ")", 3000);
+        }
+    }
+
+    private void ClearCrowd()
+    {
+        foreach (Ped p in allies)
+        {
+            if (p != null && p.Exists()) p.Delete();
+        }
+        allies.Clear();
+
+        foreach (Ped p in enemies)
+        {
+            if (p != null && p.Exists()) p.Delete();
+        }
+        enemies.Clear();
+
+        ShowHint("Вся толпа удалена!", 3000);
     }
 
     private void SpawnVehicle(string modelName, string name)
@@ -408,14 +716,22 @@ public class SasnyTrainer : Script
             return;
         }
 
-        // Клавиша P для Ragdoll
-        if (e.KeyCode == Keys.P && ragdollMode)
+        // Клавиша O для Ragdoll
+        if (e.KeyCode == Keys.O && ragdollMode)
         {
             Ped ped = Game.Player.Character;
             if (!ped.IsInVehicle() && !flyMode)
             {
                 Function.Call(Hash.SET_PED_TO_RAGDOLL, ped.Handle, 4000, 4000, 0, true, true, false);
             }
+        }
+
+        // Клавиша I для Slow-Mo
+        if (e.KeyCode == Keys.I && slowMoEnabled)
+        {
+            slowMoActive = !slowMoActive;
+            Game.TimeScale = slowMoActive ? 0.25f : 1.0f;
+            ShowHint(slowMoActive ? "Slow-Mo: ВКЛ" : "Slow-Mo: ВЫКЛ", 2000);
         }
 
         if (!menuOpen) return;
@@ -467,6 +783,7 @@ public class SasnyTrainer : Script
         UpdatePlayerFeatures();
         UpdateWeaponFeatures();
         UpdateVehicleFeatures();
+        UpdateCrowdFeatures();
 
         if (menuOpen)
         {
@@ -481,7 +798,6 @@ public class SasnyTrainer : Script
     {
         Ped ped = Game.Player.Character;
 
-        // Бессмертие
         if (godMode)
         {
             ped.IsInvincible = true;
@@ -489,7 +805,6 @@ public class SasnyTrainer : Script
             if (ped.Health < ped.MaxHealth) ped.Health = ped.MaxHealth;
         }
 
-        // Большой прыжок x10
         if (superJump)
         {
             Function.Call(Hash.SET_SUPER_JUMP_THIS_FRAME, Game.Player.Handle);
@@ -506,7 +821,6 @@ public class SasnyTrainer : Script
             wasJumping = false;
         }
 
-        // Быстрый бег x3
         if (fastRun)
         {
             Function.Call(Hash.SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER, Game.Player.Handle, 1.49f);
@@ -518,7 +832,6 @@ public class SasnyTrainer : Script
             }
         }
 
-        // Полиции пофиг
         if (neverWanted)
         {
             if (Game.Player.WantedLevel > 0) Game.Player.WantedLevel = 0;
@@ -526,7 +839,6 @@ public class SasnyTrainer : Script
             Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, Game.Player.Handle, true);
         }
 
-        // Полёт (WASD + Мышь)
         if (flyMode)
         {
             ped.FreezePosition = true;
@@ -576,7 +888,6 @@ public class SasnyTrainer : Script
 
         Vehicle veh = ped.CurrentVehicle;
 
-        // Полёт на машине на Пробел
         if (carFly)
         {
             if (Game.IsKeyPressed(Keys.Space))
@@ -587,7 +898,6 @@ public class SasnyTrainer : Script
             }
         }
 
-        // Неразрушимая машина
         if (carGodMode)
         {
             veh.IsInvincible = true;
@@ -598,7 +908,6 @@ public class SasnyTrainer : Script
             veh.PetrolTankHealth = 1000f;
         }
 
-        // Радужный цвет
         if (rainbowCar)
         {
             rainbowHue += 1.5f;
@@ -609,6 +918,51 @@ public class SasnyTrainer : Script
         }
     }
 
+    private void UpdateCrowdFeatures()
+    {
+        Ped playerPed = Game.Player.Character;
+        Vector3 playerPos = playerPed.Position;
+
+        // Обновляем союзников: если далеко — догоняют на скорости x10, если рядом — ходят обычно
+        for (int i = allies.Count - 1; i >= 0; i--)
+        {
+            Ped ally = allies[i];
+            if (ally == null || !ally.Exists() || ally.IsDead)
+            {
+                allies.RemoveAt(i);
+                continue;
+            }
+
+            float dist = ally.Position.DistanceTo(playerPos);
+            if (dist > 18f && !ally.IsInVehicle())
+            {
+                Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 10.0f);
+                Vector3 dir = playerPos - ally.Position;
+                dir.Z = 0f;
+                if (dir.Length() > 0.1f)
+                {
+                    dir.Normalize();
+                    Vector3 curVel = ally.Velocity;
+                    ally.Velocity = new Vector3(dir.X * 26.0f, dir.Y * 26.0f, curVel.Z);
+                }
+            }
+            else
+            {
+                Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
+            }
+        }
+
+        // Чистим мёртвых врагов из списка
+        for (int i = enemies.Count - 1; i >= 0; i--)
+        {
+            Ped enemy = enemies[i];
+            if (enemy == null || !enemy.Exists() || enemy.IsDead)
+            {
+                enemies.RemoveAt(i);
+            }
+        }
+    }
+
     private void DrawMenu()
     {
         var items = GetCurrentItems();
@@ -616,34 +970,30 @@ public class SasnyTrainer : Script
 
         int x = 22;
         int y = 22;
-        int width = 310;
+        int width = 325;
         int headerHeight = 52;
         int subHeaderHeight = 26;
         int itemHeight = 30;
         int footerHeight = 24;
 
-        // Пульсация для свечения заголовка и мигания кружков
         double pulse = (Math.Sin(Game.GameTime / 220.0) + 1.0) * 0.5;
         int glowAlpha = (int)(120 + pulse * 135);
 
-        // Внешняя светящаяся рамка вокруг заголовка
         new UIRectangle(
             new Point(x - 2, y - 2),
             new Size(width + 4, headerHeight + 4),
             Color.FromArgb(glowAlpha, 0, 220, 255)
         ).Draw();
 
-        // Фон заголовка
         new UIRectangle(
             new Point(x, y),
             new Size(width, headerHeight),
             Color.FromArgb(240, 14, 18, 28)
         ).Draw();
 
-        // Светящийся жирный текст SASNY V1.0
         Color glowTextColor = Color.FromArgb((int)(90 + pulse * 100), 0, 235, 255);
         new UIText(
-            "SASNY V1.0",
+            "SASNY V1.1",
             new Point(x + width / 2 + 2, y + 8),
             0.78f,
             glowTextColor,
@@ -653,7 +1003,7 @@ public class SasnyTrainer : Script
 
         Color mainTitleColor = Color.FromArgb(255, (int)(180 + pulse * 75), 255, 255);
         new UIText(
-            "SASNY V1.0",
+            "SASNY V1.1",
             new Point(x + width / 2, y + 6),
             0.78f,
             mainTitleColor,
@@ -661,7 +1011,6 @@ public class SasnyTrainer : Script
             true
         ).Draw();
 
-        // Подзаголовок (текущий каталог)
         int subY = y + headerHeight;
         new UIRectangle(
             new Point(x, subY),
@@ -678,7 +1027,6 @@ public class SasnyTrainer : Script
             false
         ).Draw();
 
-        // Пункты меню
         int listY = subY + subHeaderHeight;
         for (int i = 0; i < visibleCount; i++)
         {
@@ -699,7 +1047,6 @@ public class SasnyTrainer : Script
                 bgColor
             ).Draw();
 
-            // Акцентная полоска слева на выбранном пункте
             if (isSelected)
             {
                 new UIRectangle(
@@ -719,7 +1066,6 @@ public class SasnyTrainer : Script
                 false
             ).Draw();
 
-            // Мигающий зелёный / красный кружок для переключателей
             if (item.IsToggle && item.GetState != null)
             {
                 bool active = item.GetState();
@@ -732,7 +1078,6 @@ public class SasnyTrainer : Script
             }
         }
 
-        // Нижняя подсказка управления
         int footY = listY + visibleCount * itemHeight;
         new UIRectangle(
             new Point(x, footY),
@@ -750,7 +1095,6 @@ public class SasnyTrainer : Script
         ).Draw();
     }
 
-    // Рисуем аккуратный круглый индикатор
     private void DrawBlinkingDot(int cx, int cy, Color color)
     {
         Color halo = Color.FromArgb(color.A / 3, color.R, color.G, color.B);
@@ -763,8 +1107,8 @@ public class SasnyTrainer : Script
     {
         if (string.IsNullOrEmpty(hintText) || Game.GameTime > hintEndTime) return;
 
-        int boxW = 350;
-        int boxH = 74;
+        int boxW = 360;
+        int boxH = 76;
         int bx = GTA.UI.WIDTH - boxW - 22;
         int by = 22;
 
