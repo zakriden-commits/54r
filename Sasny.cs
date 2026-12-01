@@ -69,6 +69,10 @@ public class SasnyTrainer : Script
     // --- Карта ---
     private bool revealMap = false;
 
+    // --- Разное (Погода и Хаос) ---
+    private bool chaosMode = false;
+    private int lastChaosTick = 0;
+
     // --- Список машин для спавна (GTA V Legacy) ---
     private readonly List<Tuple<string, string>> vehicleList = new List<Tuple<string, string>>
     {
@@ -200,7 +204,7 @@ public class SasnyTrainer : Script
     {
         Tick += OnTick;
         KeyDown += OnKeyDown;
-        ShowHint("SASNY V1.1 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
+        ShowHint("SASNY V1.2 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
     }
 
     private void ShowHint(string text, int durationMs = 10000)
@@ -221,6 +225,7 @@ public class SasnyTrainer : Script
             items.Add(new MenuItem("Скины  >", () => OpenSubMenu(6)));
             items.Add(new MenuItem("Толпа  >", () => OpenSubMenu(10)));
             items.Add(new MenuItem("Карта  >", () => OpenSubMenu(13)));
+            items.Add(new MenuItem("Разное  >", () => OpenSubMenu(14)));
         }
         else if (currentMenu == 1) // Игрок
         {
@@ -517,10 +522,10 @@ public class SasnyTrainer : Script
             items.Add(new MenuItem("Открыть всю карту (Убрать туман)", () => revealMap, () =>
             {
                 revealMap = !revealMap;
-                Function.Call((Hash)0x97C65887D4B37FA9, revealMap); // SET_MINIMAP_HIDE_FOW
+                Function.Call((Hash)0x4B8F743A4A6D2FF8, revealMap); // SET_MINIMAP_HIDE_FOW
                 if (revealMap)
                 {
-                    ShowHint("Вся карта открыта! Туман убран.", 4000);
+                    ShowHint("Вся карта открыта! Откройте ESC — тумана больше нет.", 4000);
                 }
                 else
                 {
@@ -529,6 +534,37 @@ public class SasnyTrainer : Script
             }));
 
             items.Add(new MenuItem("Телепорт на метку (На карте)", () => TeleportToWaypoint()));
+        }
+        else if (currentMenu == 14) // Разное
+        {
+            items.Add(new MenuItem("Погода  >", () => OpenSubMenu(15)));
+
+            items.Add(new MenuItem("Хаос Мод (Безумие + Страшная погода)", () => chaosMode, () =>
+            {
+                chaosMode = !chaosMode;
+                if (chaosMode)
+                {
+                    SetWeather("HALLOWEEN", "Страшная (Хаос)");
+                    Function.Call((Hash)0x2587A48BC88DFADF, true); // SET_RIOT_MODE_ENABLED
+                    ShowHint("ХАОС МОД ВКЛЮЧЁН!\nВсе NPC сошли с ума, небо потемнело в жуткий цвет!", 6000);
+                }
+                else
+                {
+                    Function.Call((Hash)0x2587A48BC88DFADF, false); // SET_RIOT_MODE_ENABLED
+                    SetWeather("EXTRASUNNY", "Ясно");
+                    ShowHint("Хаос Мод выключен. Спокойная погода возвращена.", 4000);
+                }
+            }));
+        }
+        else if (currentMenu == 15) // Погода
+        {
+            items.Add(new MenuItem("Ясно / Солнечно", () => SetWeather("EXTRASUNNY", "Ясно")));
+            items.Add(new MenuItem("Страшная (Хэллоуин)", () => SetWeather("HALLOWEEN", "Страшная (Хэллоуин)")));
+            items.Add(new MenuItem("Гроза", () => SetWeather("THUNDER", "Гроза")));
+            items.Add(new MenuItem("Дождь", () => SetWeather("RAIN", "Дождь")));
+            items.Add(new MenuItem("Сильный туман", () => SetWeather("FOGGY", "Туман")));
+            items.Add(new MenuItem("Снег (Зима)", () => SetWeather("XMAS", "Снег")));
+            items.Add(new MenuItem("Пасмурно", () => SetWeather("OVERCAST", "Пасмурно")));
         }
 
         return items;
@@ -551,6 +587,8 @@ public class SasnyTrainer : Script
             case 11: return "ТОЛПА: ЛЮДИ";
             case 12: return "ТОЛПА: ЖИВОТНЫЕ";
             case 13: return "КАРТА";
+            case 14: return "РАЗНОЕ";
+            case 15: return "ПОГОДА";
             default: return "ГЛАВНОЕ МЕНЮ";
         }
     }
@@ -576,6 +614,10 @@ public class SasnyTrainer : Script
         {
             OpenSubMenu(10);
         }
+        else if (currentMenu == 15)
+        {
+            OpenSubMenu(14);
+        }
         else if (currentMenu > 0)
         {
             OpenSubMenu(0);
@@ -584,6 +626,14 @@ public class SasnyTrainer : Script
         {
             menuOpen = false;
         }
+    }
+
+    private void SetWeather(string weatherType, string label)
+    {
+        Function.Call(Hash.CLEAR_OVERRIDE_WEATHER);
+        Function.Call(Hash.CLEAR_WEATHER_TYPE_PERSIST);
+        Function.Call(Hash.SET_WEATHER_TYPE_NOW_PERSIST, weatherType);
+        ShowHint("Погода: " + label, 3000);
     }
 
     private void ChangePlayerSkin(string modelName, string displayName)
@@ -865,6 +915,7 @@ public class SasnyTrainer : Script
         UpdateWeaponFeatures();
         UpdateVehicleFeatures();
         UpdateCrowdFeatures();
+        UpdateMiscFeatures();
 
         if (menuOpen)
         {
@@ -1079,6 +1130,40 @@ public class SasnyTrainer : Script
         }
     }
 
+    private void UpdateMiscFeatures()
+    {
+        if (revealMap)
+        {
+            Function.Call((Hash)0x4B8F743A4A6D2FF8, true); // SET_MINIMAP_HIDE_FOW
+        }
+
+        if (chaosMode && Game.GameTime - lastChaosTick > 1500)
+        {
+            lastChaosTick = Game.GameTime;
+            Ped playerPed = Game.Player.Character;
+            Ped[] nearbyPeds = World.GetNearbyPeds(playerPed, 65f);
+            foreach (Ped p in nearbyPeds)
+            {
+                if (p == null || !p.Exists() || p.IsDead || p == playerPed) continue;
+                if (allies.Contains(p)) continue;
+
+                Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, p.Handle, 0, false);
+                Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, p.Handle, 46, true);
+                Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, p.Handle, 5, true);
+
+                if (p.IsInVehicle())
+                {
+                    Function.Call(Hash.SET_DRIVE_TASK_CRUISE_SPEED, p.Handle, 55.0f);
+                    Function.Call(Hash.SET_DRIVE_TASK_DRIVING_STYLE, p.Handle, 786988);
+                }
+                else if (!p.IsInCombat)
+                {
+                    Function.Call(Hash.TASK_COMBAT_HATED_TARGETS_AROUND_PED, p.Handle, 50.0f, 0);
+                }
+            }
+        }
+    }
+
     private void DrawMenu()
     {
         var items = GetCurrentItems();
@@ -1109,7 +1194,7 @@ public class SasnyTrainer : Script
 
         Color glowTextColor = Color.FromArgb((int)(90 + pulse * 100), 0, 235, 255);
         new TextElement(
-            "SASNY V1.1",
+            "SASNY V1.2",
             new PointF(x + width / 2f + 2f, y + 8f),
             0.78f,
             glowTextColor,
@@ -1119,7 +1204,7 @@ public class SasnyTrainer : Script
 
         Color mainTitleColor = Color.FromArgb(255, (int)(180 + pulse * 75), 255, 255);
         new TextElement(
-            "SASNY V1.1",
+            "SASNY V1.2",
             new PointF(x + width / 2f, y + 6f),
             0.78f,
             mainTitleColor,
