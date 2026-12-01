@@ -46,7 +46,7 @@ public class SasnyTrainer : Script
         Tuple.Create("T20 (Суперкар)", VehicleHash.T20),
         Tuple.Create("Osiris (Суперкар)", VehicleHash.Osiris),
         Tuple.Create("Entity XF (Суперкар)", VehicleHash.EntityXF),
-        Tuple.Create("Turismo R (Суперкар)", VehicleHash.TurismoR),
+        Tuple.Create("Turismo R (Суперкар)", VehicleHash.Turismor),
         Tuple.Create("Infernus (Суперкар)", VehicleHash.Infernus),
         Tuple.Create("Bullet (Суперкар)", VehicleHash.Bullet),
         Tuple.Create("Cheetah (Суперкар)", VehicleHash.Cheetah),
@@ -73,7 +73,7 @@ public class SasnyTrainer : Script
         Tuple.Create("Buzzard (Вертолёт)", VehicleHash.Buzzard),
         Tuple.Create("Hydra (Истребитель)", VehicleHash.Hydra),
         Tuple.Create("Lazer (Истребитель)", VehicleHash.Lazer),
-        Tuple.Create("BMX (Велосипед)", VehicleHash.BMX)
+        Tuple.Create("BMX (Велосипед)", VehicleHash.Bmx)
     };
 
     // --- Список всех основных пушек GTA V Legacy ---
