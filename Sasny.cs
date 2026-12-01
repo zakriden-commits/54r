@@ -25,6 +25,7 @@ public class SasnyTrainer : Script
     private bool scriptReady = false;
     private int readyCheckStart = 0;
     private Action pendingAction = null;
+    private int lastSkinChangeTime = 0;
 
     // --- Функции: Игрок ---
     private bool godMode = false;
@@ -640,6 +641,13 @@ public class SasnyTrainer : Script
 
     private void ChangePlayerSkin(string modelName, string displayName)
     {
+        if (Game.GameTime - lastSkinChangeTime < 1000)
+        {
+            ShowHint("Подождите 1 секунду перед следующей сменой скина!", 2000);
+            return;
+        }
+        lastSkinChangeTime = Game.GameTime;
+
         Model model = new Model(modelName);
         model.Request(2000);
         if (!model.IsLoaded)
