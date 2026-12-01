@@ -22,7 +22,8 @@ public class SasnyTrainer : Script
     // --- Подсказка в правом верхнем углу ---
     private string hintText = "";
     private int hintEndTime = 0;
-    private bool firstTick = true;
+    private bool scriptReady = false;
+    private int readyCheckStart = 0;
     private Action pendingAction = null;
 
     // --- Функции: Игрок ---
@@ -842,6 +843,8 @@ public class SasnyTrainer : Script
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
+        if (!scriptReady) return;
+
         if (e.KeyCode == Keys.F9)
         {
             menuOpen = !menuOpen;
@@ -912,9 +915,24 @@ public class SasnyTrainer : Script
 
     private void OnTick(object sender, EventArgs e)
     {
-        if (firstTick)
+        if (!scriptReady)
         {
-            firstTick = false;
+            if (Game.IsLoading || GTA.UI.Screen.IsFadingIn || GTA.UI.Screen.IsFadedOut)
+                return;
+
+            if (Game.Player == null || Game.Player.Character == null || !Game.Player.Character.Exists())
+                return;
+
+            if (readyCheckStart == 0)
+            {
+                readyCheckStart = Game.GameTime;
+                return;
+            }
+
+            if (Game.GameTime - readyCheckStart < 3000)
+                return;
+
+            scriptReady = true;
             ShowHint("SASNY V1.2 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
         }
 
