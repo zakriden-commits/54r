@@ -823,9 +823,6 @@ public class SasnyTrainer : Script
 
     private void OnTick(object sender, EventArgs e)
     {
-        if (Game.IsLoading || Game.Player == null || Game.Player.Character == null || !Game.Player.Character.Exists())
-            return;
-
         UpdatePlayerFeatures();
         UpdateWeaponFeatures();
         UpdateVehicleFeatures();
