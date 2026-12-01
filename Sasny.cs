@@ -126,7 +126,7 @@ public class SasnyTrainer : Script
     {
         Tick += OnTick;
         KeyDown += OnKeyDown;
-        ShowHint("SASNY V1.0 загружен!\nНажмите [F8], чтобы открыть меню.", 7000);
+        ShowHint("SASNY V1.0 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
     }
 
     private void ShowHint(string text, int durationMs = 10000)
@@ -402,7 +402,7 @@ public class SasnyTrainer : Script
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.KeyCode == Keys.F8)
+        if (e.KeyCode == Keys.F9)
         {
             menuOpen = !menuOpen;
             return;
@@ -753,7 +753,7 @@ public class SasnyTrainer : Script
         ).Draw();
 
         new TextElement(
-            "Стрелки: выбор | Enter: ОК | Backspace: назад | F8: скрыть",
+            "Стрелки: выбор | Enter: ОК | Backspace: назад | F9: скрыть",
             new PointF(x + width / 2f, footY + 4f),
             0.25f,
             Color.FromArgb(190, 170, 185, 205),
