@@ -59,6 +59,11 @@ public class SasnyTrainer : Script
     private bool selectedCrowdIsAnimal = false;
     private readonly List<Ped> allies = new List<Ped>();
     private readonly List<Ped> enemies = new List<Ped>();
+    private readonly Random crowdRng = new Random();
+    private const int MaxCrowdPerSide = 20;
+    private int allyRelGroup = 0;
+    private int enemyRelGroup = 0;
+    private bool relGroupsInit = false;
 
     // --- Список машин для спавна (GTA V Legacy) ---
     private readonly List<Tuple<string, string>> vehicleList = new List<Tuple<string, string>>
@@ -600,8 +605,40 @@ public class SasnyTrainer : Script
         ShowHint(label + ": " + currentVal + " / " + max, 2500);
     }
 
+    private void EnsureRelationshipGroups()
+    {
+        if (relGroupsInit) return;
+        allyRelGroup = World.AddRelationshipGroup("SASNY_ALLY");
+        enemyRelGroup = World.AddRelationshipGroup("SASNY_ENEMY");
+        int playerGroupHash = Game.GenerateHash("PLAYER");
+
+        World.SetRelationshipBetweenGroups(Relationship.Companion, allyRelGroup, playerGroupHash);
+        World.SetRelationshipBetweenGroups(Relationship.Companion, playerGroupHash, allyRelGroup);
+        World.SetRelationshipBetweenGroups(Relationship.Companion, allyRelGroup, allyRelGroup);
+
+        World.SetRelationshipBetweenGroups(Relationship.Hate, enemyRelGroup, playerGroupHash);
+        World.SetRelationshipBetweenGroups(Relationship.Hate, playerGroupHash, enemyRelGroup);
+        World.SetRelationshipBetweenGroups(Relationship.Hate, enemyRelGroup, allyRelGroup);
+        World.SetRelationshipBetweenGroups(Relationship.Hate, allyRelGroup, enemyRelGroup);
+        World.SetRelationshipBetweenGroups(Relationship.Companion, enemyRelGroup, enemyRelGroup);
+
+        relGroupsInit = true;
+    }
+
     private void SpawnCrowdPed(bool isAlly)
     {
+        EnsureRelationshipGroups();
+
+        // Безопасный лимит, чтобы движок GTA V не крашил при огромной толпе
+        List<Ped> targetList = isAlly ? allies : enemies;
+        if (targetList.Count >= MaxCrowdPerSide)
+        {
+            // Удаляем самого старого, чтобы не переполнить память игры
+            Ped oldest = targetList[0];
+            if (oldest != null && oldest.Exists()) oldest.Delete();
+            targetList.RemoveAt(0);
+        }
+
         Ped playerPed = Game.Player.Character;
         Model model = new Model(selectedCrowdModel);
         model.Request(2000);
@@ -611,10 +648,9 @@ public class SasnyTrainer : Script
             return;
         }
 
-        Random rnd = new Random();
-        float offsetX = (float)(rnd.NextDouble() * 4.0 - 2.0);
-        float offsetY = (float)(rnd.NextDouble() * 4.0 - 2.0);
-        Vector3 spawnPos = playerPed.Position + playerPed.ForwardVector * 3.5f + new Vector3(offsetX, offsetY, 0f);
+        float offsetX = (float)(crowdRng.NextDouble() * 5.0 - 2.5);
+        float offsetY = (float)(crowdRng.NextDouble() * 5.0 - 2.5);
+        Vector3 spawnPos = playerPed.Position + playerPed.ForwardVector * 4.0f + new Vector3(offsetX, offsetY, 0f);
 
         Ped npc = World.CreatePed(model, spawnPos);
         model.MarkAsNoLongerNeeded();
@@ -624,32 +660,39 @@ public class SasnyTrainer : Script
         npc.MaxHealth = 300;
         npc.Health = 300;
         Function.Call(Hash.SET_PED_COMBAT_ABILITY, npc.Handle, 2);
+        Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, npc.Handle, 0, false); // Никогда не убегают!
+        Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 46, true); // Всегда дерутся
+        Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 5, true);  // Дерутся кулаками против вооружённых
+        Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 0, false); // Не прячутся в укрытия
 
         if (isAlly)
         {
-            int playerGroup = Function.Call<int>(Hash.GET_PLAYER_GROUP, Game.Player.Handle);
-            Function.Call(Hash.SET_PED_AS_GROUP_MEMBER, npc.Handle, playerGroup);
-            Function.Call(Hash.SET_PED_NEVER_LEAVES_GROUP, npc.Handle, true);
-            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 46, true);
-            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 5, true);
-
+            npc.RelationshipGroup = allyRelGroup;
             if (!selectedCrowdIsAnimal)
             {
                 npc.Weapons.Give(WeaponHash.Pistol, 999, false, true);
                 npc.Weapons.Give(WeaponHash.Unarmed, 1, true, true);
             }
 
+            // Следует за игроком без лимита в 7 человек (без крашей!)
+            Function.Call(Hash.TASK_FOLLOW_TO_OFFSET_OF_ENTITY, npc.Handle, playerPed.Handle, offsetX, offsetY, 0f, 3.0f, -1, 3.5f, true);
+
             allies.Add(npc);
-            ShowHint("Союзник заспавнен: " + selectedCrowdName + " (Всего: " + allies.Count + ")", 3000);
+            ShowHint("Союзник заспавнен: " + selectedCrowdName + " (" + allies.Count + "/" + MaxCrowdPerSide + ")", 3000);
         }
         else
         {
-            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 46, true);
-            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 5, true);
+            npc.RelationshipGroup = enemyRelGroup;
+            if (!selectedCrowdIsAnimal)
+            {
+                npc.Weapons.RemoveAll();
+                npc.Weapons.Give(WeaponHash.Unarmed, 1, true, true);
+            }
+            Function.Call(Hash.SET_PED_KEEP_TASK, npc.Handle, true);
             Function.Call(Hash.TASK_COMBAT_PED, npc.Handle, playerPed.Handle, 0, 16);
 
             enemies.Add(npc);
-            ShowHint("Враг заспавнен: " + selectedCrowdName + " (Всего: " + enemies.Count + ")", 3000);
+            ShowHint("Враг заспавнен: " + selectedCrowdName + " (" + enemies.Count + "/" + MaxCrowdPerSide + ")", 3000);
         }
     }
 
@@ -952,13 +995,19 @@ public class SasnyTrainer : Script
             }
         }
 
-        // Чистим мёртвых врагов из списка
+        // Чистим мёртвых врагов и следим, чтобы живые не убегали, а нападали на игрока
         for (int i = enemies.Count - 1; i >= 0; i--)
         {
             Ped enemy = enemies[i];
             if (enemy == null || !enemy.Exists() || enemy.IsDead)
             {
                 enemies.RemoveAt(i);
+                continue;
+            }
+
+            if (!enemy.IsInCombat && !enemy.IsRagdoll)
+            {
+                Function.Call(Hash.TASK_COMBAT_PED, enemy.Handle, playerPed.Handle, 0, 16);
             }
         }
     }
