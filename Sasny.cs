@@ -39,41 +39,41 @@ public class SasnyTrainer : Script
     private float rainbowHue = 0f;
 
     // --- Список машин для спавна (GTA V Legacy) ---
-    private readonly List<Tuple<string, VehicleHash>> vehicleList = new List<Tuple<string, VehicleHash>>
+    private readonly List<Tuple<string, string>> vehicleList = new List<Tuple<string, string>>
     {
-        Tuple.Create("Adder (Суперкар)", VehicleHash.Adder),
-        Tuple.Create("Zentorno (Суперкар)", VehicleHash.Zentorno),
-        Tuple.Create("T20 (Суперкар)", VehicleHash.T20),
-        Tuple.Create("Osiris (Суперкар)", VehicleHash.Osiris),
-        Tuple.Create("Entity XF (Суперкар)", VehicleHash.EntityXF),
-        Tuple.Create("Turismo R (Суперкар)", VehicleHash.Turismor),
-        Tuple.Create("Infernus (Суперкар)", VehicleHash.Infernus),
-        Tuple.Create("Bullet (Суперкар)", VehicleHash.Bullet),
-        Tuple.Create("Cheetah (Суперкар)", VehicleHash.Cheetah),
-        Tuple.Create("Kuruma Броня (Спорт)", VehicleHash.Kuruma2),
-        Tuple.Create("Elegy RH8 (Спорт)", VehicleHash.Elegy2),
-        Tuple.Create("Sultan (Спорт)", VehicleHash.Sultan),
-        Tuple.Create("Comet (Спорт)", VehicleHash.Comet2),
-        Tuple.Create("Jester (Спорт)", VehicleHash.Jester),
-        Tuple.Create("Massacro (Спорт)", VehicleHash.Massacro),
-        Tuple.Create("Banshee (Спорт)", VehicleHash.Banshee),
-        Tuple.Create("Feltzer (Спорт)", VehicleHash.Feltzer2),
-        Tuple.Create("Dominator (Маслкар)", VehicleHash.Dominator),
-        Tuple.Create("Sabre Turbo (Маслкар)", VehicleHash.SabreGT),
-        Tuple.Create("Duke O'Death (Броня)", VehicleHash.Dukes2),
-        Tuple.Create("Insurgent (Внедорожник)", VehicleHash.Insurgent2),
-        Tuple.Create("Sandking XL (Внедорожник)", VehicleHash.Sandking),
-        Tuple.Create("Dubsta 6x6 (Внедорожник)", VehicleHash.Dubsta3),
-        Tuple.Create("Bati 801 (Мотоцикл)", VehicleHash.Bati),
-        Tuple.Create("Hakuchou (Мотоцикл)", VehicleHash.Hakuchou),
-        Tuple.Create("Sanchez (Кроссовый)", VehicleHash.Sanchez),
-        Tuple.Create("Police Cruiser (Полиция)", VehicleHash.Police),
-        Tuple.Create("FIB Buffalo (ФБР)", VehicleHash.FBI),
-        Tuple.Create("Rhino (Танк)", VehicleHash.Rhino),
-        Tuple.Create("Buzzard (Вертолёт)", VehicleHash.Buzzard),
-        Tuple.Create("Hydra (Истребитель)", VehicleHash.Hydra),
-        Tuple.Create("Lazer (Истребитель)", VehicleHash.Lazer),
-        Tuple.Create("BMX (Велосипед)", VehicleHash.Bmx)
+        Tuple.Create("Adder (Суперкар)", "adder"),
+        Tuple.Create("Zentorno (Суперкар)", "zentorno"),
+        Tuple.Create("T20 (Суперкар)", "t20"),
+        Tuple.Create("Osiris (Суперкар)", "osiris"),
+        Tuple.Create("Entity XF (Суперкар)", "entityxf"),
+        Tuple.Create("Turismo R (Суперкар)", "turismor"),
+        Tuple.Create("Infernus (Суперкар)", "infernus"),
+        Tuple.Create("Bullet (Суперкар)", "bullet"),
+        Tuple.Create("Cheetah (Суперкар)", "cheetah"),
+        Tuple.Create("Kuruma Броня (Спорт)", "kuruma2"),
+        Tuple.Create("Elegy RH8 (Спорт)", "elegy2"),
+        Tuple.Create("Sultan (Спорт)", "sultan"),
+        Tuple.Create("Comet (Спорт)", "comet2"),
+        Tuple.Create("Jester (Спорт)", "jester"),
+        Tuple.Create("Massacro (Спорт)", "massacro"),
+        Tuple.Create("Banshee (Спорт)", "banshee"),
+        Tuple.Create("Feltzer (Спорт)", "feltzer2"),
+        Tuple.Create("Dominator (Маслкар)", "dominator"),
+        Tuple.Create("Sabre Turbo (Маслкар)", "sabregt"),
+        Tuple.Create("Duke O'Death (Броня)", "dukes2"),
+        Tuple.Create("Insurgent (Внедорожник)", "insurgent2"),
+        Tuple.Create("Sandking XL (Внедорожник)", "sandking"),
+        Tuple.Create("Dubsta 6x6 (Внедорожник)", "dubsta3"),
+        Tuple.Create("Bati 801 (Мотоцикл)", "bati"),
+        Tuple.Create("Hakuchou (Мотоцикл)", "hakuchou"),
+        Tuple.Create("Sanchez (Кроссовый)", "sanchez"),
+        Tuple.Create("Police Cruiser (Полиция)", "police"),
+        Tuple.Create("FIB Buffalo (ФБР)", "fbi"),
+        Tuple.Create("Rhino (Танк)", "rhino"),
+        Tuple.Create("Buzzard (Вертолёт)", "buzzard"),
+        Tuple.Create("Hydra (Истребитель)", "hydra"),
+        Tuple.Create("Lazer (Истребитель)", "lazer"),
+        Tuple.Create("BMX (Велосипед)", "bmx")
     };
 
     // --- Список всех основных пушек GTA V Legacy ---
@@ -299,9 +299,9 @@ public class SasnyTrainer : Script
         {
             foreach (var entry in vehicleList)
             {
-                VehicleHash hash = entry.Item2;
+                string modelName = entry.Item2;
                 string name = entry.Item1;
-                items.Add(new MenuItem(name, () => SpawnVehicle(hash, name)));
+                items.Add(new MenuItem(name, () => SpawnVehicle(modelName, name)));
             }
         }
         else if (currentMenu == 5) // Цвет машины
@@ -362,10 +362,10 @@ public class SasnyTrainer : Script
         }
     }
 
-    private void SpawnVehicle(VehicleHash hash, string name)
+    private void SpawnVehicle(string modelName, string name)
     {
         Ped ped = Game.Player.Character;
-        Model model = new Model(hash);
+        Model model = new Model(modelName);
         model.Request(2000);
         if (!model.IsLoaded)
         {
