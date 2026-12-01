@@ -61,10 +61,13 @@ public class SasnyTrainer : Script
     private readonly List<Ped> allies = new List<Ped>();
     private readonly List<Ped> enemies = new List<Ped>();
     private readonly Random crowdRng = new Random();
-    private const int MaxCrowdPerSide = 20;
+    private const int MaxCrowdPerSide = 15;
     private RelationshipGroup allyRelGroup;
     private RelationshipGroup enemyRelGroup;
     private bool relGroupsInit = false;
+
+    // --- Карта ---
+    private bool revealMap = false;
 
     // --- Список машин для спавна (GTA V Legacy) ---
     private readonly List<Tuple<string, string>> vehicleList = new List<Tuple<string, string>>
@@ -217,6 +220,7 @@ public class SasnyTrainer : Script
             items.Add(new MenuItem("Машины  >", () => OpenSubMenu(3)));
             items.Add(new MenuItem("Скины  >", () => OpenSubMenu(6)));
             items.Add(new MenuItem("Толпа  >", () => OpenSubMenu(10)));
+            items.Add(new MenuItem("Карта  >", () => OpenSubMenu(13)));
         }
         else if (currentMenu == 1) // Игрок
         {
@@ -508,6 +512,25 @@ public class SasnyTrainer : Script
             }
         }
 
+        else if (currentMenu == 13) // Карта
+        {
+            items.Add(new MenuItem("Открыть всю карту (Убрать туман)", () => revealMap, () =>
+            {
+                revealMap = !revealMap;
+                Function.Call((Hash)0x97C65887D4B37FA9, revealMap); // SET_MINIMAP_HIDE_FOW
+                if (revealMap)
+                {
+                    ShowHint("Вся карта открыта! Туман убран.", 4000);
+                }
+                else
+                {
+                    ShowHint("Туман карты возвращён.", 3000);
+                }
+            }));
+
+            items.Add(new MenuItem("Телепорт на метку (На карте)", () => TeleportToWaypoint()));
+        }
+
         return items;
     }
 
@@ -527,6 +550,7 @@ public class SasnyTrainer : Script
             case 10: return "ТОЛПА";
             case 11: return "ТОЛПА: ЛЮДИ";
             case 12: return "ТОЛПА: ЖИВОТНЫЕ";
+            case 13: return "КАРТА";
             default: return "ГЛАВНОЕ МЕНЮ";
         }
     }
@@ -672,9 +696,6 @@ public class SasnyTrainer : Script
                 npc.Weapons.Give(WeaponHash.Unarmed, 1, true, true);
             }
 
-            // Следует за игроком без лимита в 7 человек (без крашей!)
-            Function.Call(Hash.TASK_FOLLOW_TO_OFFSET_OF_ENTITY, npc.Handle, playerPed.Handle, offsetX, offsetY, 0f, 3.0f, -1, 3.5f, true);
-
             allies.Add(npc);
             ShowHint("Союзник заспавнен: " + selectedCrowdName + " (" + allies.Count + "/" + MaxCrowdPerSide + ")", 3000);
         }
@@ -709,6 +730,25 @@ public class SasnyTrainer : Script
         enemies.Clear();
 
         ShowHint("Вся толпа удалена!", 3000);
+    }
+
+    private void TeleportToWaypoint()
+    {
+        Blip wp = World.WaypointBlip;
+        if (wp == null || !wp.Exists())
+        {
+            ShowHint("Сначала поставьте метку на карте!", 3000);
+            return;
+        }
+
+        Vector3 pos = wp.Position;
+        float groundZ = World.GetGroundHeight(new Vector2(pos.X, pos.Y));
+        if (groundZ <= 0f) groundZ = 350f;
+
+        Ped ped = Game.Player.Character;
+        Entity target = ped.IsInVehicle() ? (Entity)ped.CurrentVehicle : (Entity)ped;
+        target.Position = new Vector3(pos.X, pos.Y, groundZ + 1.5f);
+        ShowHint("Телепорт на метку выполнен!", 3000);
     }
 
     private void SpawnVehicle(string modelName, string name)
@@ -964,18 +1004,32 @@ public class SasnyTrainer : Script
         Ped playerPed = Game.Player.Character;
         Vector3 playerPos = playerPed.Position;
 
-        // Обновляем союзников: если далеко — догоняют на скорости x10, если рядом — ходят обычно
+        // Обновляем союзников: освобождаем память от мёртвых, не мешаем им драться, догоняют x10 только если игрок реально далеко (>45м)
         for (int i = allies.Count - 1; i >= 0; i--)
         {
             Ped ally = allies[i];
-            if (ally == null || !ally.Exists() || ally.IsDead)
+            if (ally == null || !ally.Exists())
             {
                 allies.RemoveAt(i);
                 continue;
             }
 
+            if (ally.IsDead)
+            {
+                ally.MarkAsNoLongerNeeded();
+                allies.RemoveAt(i);
+                continue;
+            }
+
+            // Если союзник сейчас дерётся — вообще не притягиваем и не мешаем ему!
+            if (ally.IsInCombat)
+            {
+                Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
+                continue;
+            }
+
             float dist = ally.Position.DistanceTo(playerPos);
-            if (dist > 18f && !ally.IsInVehicle())
+            if (dist > 45f && !ally.IsInVehicle())
             {
                 Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 10.0f);
                 Vector3 dir = playerPos - ally.Position;
@@ -987,18 +1041,33 @@ public class SasnyTrainer : Script
                     ally.Velocity = new Vector3(dir.X * 26.0f, dir.Y * 26.0f, curVel.Z);
                 }
             }
+            else if (dist > 14f && !ally.IsInVehicle())
+            {
+                Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
+                if (!ally.IsRunning && !ally.IsWalking)
+                {
+                    Function.Call(Hash.TASK_GO_TO_ENTITY, ally.Handle, playerPed.Handle, -1, 6.0f, 2.5f, 1073741824, 0);
+                }
+            }
             else
             {
                 Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
             }
         }
 
-        // Чистим мёртвых врагов и следим, чтобы живые не убегали, а нападали на игрока
+        // Чистим мёртвых врагов (освобождаем память игры!) и следим, чтобы живые нападали
         for (int i = enemies.Count - 1; i >= 0; i--)
         {
             Ped enemy = enemies[i];
-            if (enemy == null || !enemy.Exists() || enemy.IsDead)
+            if (enemy == null || !enemy.Exists())
             {
+                enemies.RemoveAt(i);
+                continue;
+            }
+
+            if (enemy.IsDead)
+            {
+                enemy.MarkAsNoLongerNeeded();
                 enemies.RemoveAt(i);
                 continue;
             }
