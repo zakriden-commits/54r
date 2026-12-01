@@ -5,7 +5,6 @@ using System.Windows.Forms;
 using GTA;
 using GTA.Math;
 using GTA.Native;
-using GTA.UI;
 
 public class SasnyTrainer : Script
 {
@@ -153,8 +152,8 @@ public class SasnyTrainer : Script
                 Ped ped = Game.Player.Character;
                 if (!godMode)
                 {
-                    Game.Player.IsInvincible = false;
                     ped.IsInvincible = false;
+                    Function.Call(Hash.SET_PLAYER_INVINCIBLE, Game.Player.Handle, false);
                 }
             }));
 
@@ -168,7 +167,7 @@ public class SasnyTrainer : Script
                 fastRun = !fastRun;
                 if (!fastRun)
                 {
-                    Function.Call(Hash.SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER, Game.Player, 1.0f);
+                    Function.Call(Hash.SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER, Game.Player.Handle, 1.0f);
                 }
             }));
 
@@ -184,7 +183,7 @@ public class SasnyTrainer : Script
                 {
                     neverWanted = false;
                     Game.MaxWantedLevel = 5;
-                    Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, Game.Player, false);
+                    Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, Game.Player.Handle, false);
                 }
                 int next = Game.Player.WantedLevel + 1;
                 if (next > 5) next = 5;
@@ -198,12 +197,12 @@ public class SasnyTrainer : Script
                 {
                     Game.Player.WantedLevel = 0;
                     Game.MaxWantedLevel = 0;
-                    Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, Game.Player, true);
+                    Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, Game.Player.Handle, true);
                 }
                 else
                 {
                     Game.MaxWantedLevel = 5;
-                    Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, Game.Player, false);
+                    Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, Game.Player.Handle, false);
                 }
             }));
 
@@ -213,14 +212,14 @@ public class SasnyTrainer : Script
                 Ped ped = Game.Player.Character;
                 if (flyMode)
                 {
-                    ped.IsPositionFrozen = true;
-                    ped.HasGravity = false;
+                    ped.FreezePosition = true;
+                    Function.Call(Hash.SET_ENTITY_HAS_GRAVITY, ped.Handle, false);
                     ShowHint("Полёт включён!\nWASD + Мышь — полёт\nShift — быстрее | Пробел/Ctrl — вверх/вниз", 10000);
                 }
                 else
                 {
-                    ped.IsPositionFrozen = false;
-                    ped.HasGravity = true;
+                    ped.FreezePosition = false;
+                    Function.Call(Hash.SET_ENTITY_HAS_GRAVITY, ped.Handle, true);
                 }
             }));
 
@@ -289,6 +288,7 @@ public class SasnyTrainer : Script
                     {
                         v.IsInvincible = false;
                         v.CanBeVisiblyDamaged = true;
+                        Function.Call(Hash.SET_ENTITY_PROOFS, v.Handle, false, false, false, false, false, false, false, false);
                     }
                 }
             }));
@@ -451,9 +451,9 @@ public class SasnyTrainer : Script
         }
         else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.NumPad5)
         {
-            if (selectedIndex >= 0 && selectedIndex < items.Count)
+            if (selectedIndex >= 0 && selectedIndex < items.Count && items[selectedIndex].OnActivate != null)
             {
-                items[selectedIndex].OnActivate?.Invoke();
+                items[selectedIndex].OnActivate();
             }
         }
         else if (e.KeyCode == Keys.Back || e.KeyCode == Keys.NumPad0)
@@ -470,8 +470,7 @@ public class SasnyTrainer : Script
 
         if (menuOpen)
         {
-            // Блокируем телефон и лишние действия при открытом меню
-            Game.DisableControlThisFrame(GTA.Control.Phone);
+            Game.DisableControlThisFrame(0, GTA.Control.Phone);
             DrawMenu();
         }
 
@@ -485,16 +484,16 @@ public class SasnyTrainer : Script
         // Бессмертие
         if (godMode)
         {
-            Game.Player.IsInvincible = true;
             ped.IsInvincible = true;
+            Function.Call(Hash.SET_PLAYER_INVINCIBLE, Game.Player.Handle, true);
             if (ped.Health < ped.MaxHealth) ped.Health = ped.MaxHealth;
         }
 
         // Большой прыжок x10
         if (superJump)
         {
-            Function.Call(Hash.SET_SUPER_JUMP_THIS_FRAME, Game.Player);
-            bool jumping = ped.IsJumping;
+            Function.Call(Hash.SET_SUPER_JUMP_THIS_FRAME, Game.Player.Handle);
+            bool jumping = Function.Call<bool>(Hash.IS_PED_JUMPING, ped.Handle);
             if (jumping && !wasJumping)
             {
                 Vector3 vel = ped.Velocity;
@@ -510,7 +509,7 @@ public class SasnyTrainer : Script
         // Быстрый бег x3
         if (fastRun)
         {
-            Function.Call(Hash.SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER, Game.Player, 1.49f);
+            Function.Call(Hash.SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER, Game.Player.Handle, 1.49f);
             if (ped.IsSprinting && !ped.IsInVehicle() && !ped.IsInAir)
             {
                 Vector3 fwd = ped.ForwardVector;
@@ -524,17 +523,19 @@ public class SasnyTrainer : Script
         {
             if (Game.Player.WantedLevel > 0) Game.Player.WantedLevel = 0;
             Game.MaxWantedLevel = 0;
-            Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, Game.Player, true);
+            Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, Game.Player.Handle, true);
         }
 
         // Полёт (WASD + Мышь)
         if (flyMode)
         {
-            ped.IsPositionFrozen = true;
-            ped.HasGravity = false;
+            ped.FreezePosition = true;
+            Function.Call(Hash.SET_ENTITY_HAS_GRAVITY, ped.Handle, false);
 
             Vector3 camDir = GameplayCamera.Direction;
-            Vector3 camRight = GameplayCamera.RightVector;
+            Vector3 camRight = Vector3.Cross(camDir, Vector3.WorldUp);
+            if (camRight.Length() > 0.001f) camRight.Normalize();
+
             float speed = Game.IsKeyPressed(Keys.ShiftKey) ? 1.8f : 0.65f;
 
             Vector3 move = Vector3.Zero;
@@ -548,10 +549,9 @@ public class SasnyTrainer : Script
             if (move.Length() > 0.01f)
             {
                 move.Normalize();
-                ped.PositionNoOffset += move * speed;
+                ped.Position = ped.Position + move * speed;
             }
 
-            // Поворачиваем персонажа по направлению камеры
             ped.Heading = GameplayCamera.Rotation.Z;
         }
     }
@@ -560,12 +560,12 @@ public class SasnyTrainer : Script
     {
         if (fireAmmo)
         {
-            Function.Call(Hash.SET_FIRE_AMMO_THIS_FRAME, Game.Player);
+            Function.Call(Hash.SET_FIRE_AMMO_THIS_FRAME, Game.Player.Handle);
         }
 
         if (explosiveAmmo)
         {
-            Function.Call(Hash.SET_EXPLOSIVE_AMMO_THIS_FRAME, Game.Player);
+            Function.Call(Hash.SET_EXPLOSIVE_AMMO_THIS_FRAME, Game.Player.Handle);
         }
     }
 
@@ -592,10 +592,7 @@ public class SasnyTrainer : Script
         {
             veh.IsInvincible = true;
             veh.CanBeVisiblyDamaged = false;
-            veh.IsBulletProof = true;
-            veh.IsExplosionProof = true;
-            veh.IsFireProof = true;
-            veh.IsCollisionProof = true;
+            Function.Call(Hash.SET_ENTITY_PROOFS, veh.Handle, true, true, true, true, true, true, true, true);
             veh.EngineHealth = 1000f;
             veh.BodyHealth = 1000f;
             veh.PetrolTankHealth = 1000f;
@@ -617,81 +614,72 @@ public class SasnyTrainer : Script
         var items = GetCurrentItems();
         int visibleCount = Math.Min(items.Count, MaxVisibleItems);
 
-        float x = 22f;
-        float y = 22f;
-        float width = 310f;
-        float headerHeight = 52f;
-        float subHeaderHeight = 26f;
-        float itemHeight = 30f;
-        float footerHeight = 24f;
+        int x = 22;
+        int y = 22;
+        int width = 310;
+        int headerHeight = 52;
+        int subHeaderHeight = 26;
+        int itemHeight = 30;
+        int footerHeight = 24;
 
         // Пульсация для свечения заголовка и мигания кружков
-        double pulse = (Math.Sin(Game.GameTime / 220.0) + 1.0) * 0.5; // 0.0 .. 1.0
+        double pulse = (Math.Sin(Game.GameTime / 220.0) + 1.0) * 0.5;
         int glowAlpha = (int)(120 + pulse * 135);
 
         // Внешняя светящаяся рамка вокруг заголовка
-        new ContainerElement(
-            new PointF(x - 2f, y - 2f),
-            new SizeF(width + 4f, headerHeight + 4f),
+        new UIRectangle(
+            new Point(x - 2, y - 2),
+            new Size(width + 4, headerHeight + 4),
             Color.FromArgb(glowAlpha, 0, 220, 255)
         ).Draw();
 
         // Фон заголовка
-        new ContainerElement(
-            new PointF(x, y),
-            new SizeF(width, headerHeight),
+        new UIRectangle(
+            new Point(x, y),
+            new Size(width, headerHeight),
             Color.FromArgb(240, 14, 18, 28)
         ).Draw();
 
-        // Светящийся жирный текст SASNY V1.0 (двойной слой для эффекта свечения)
+        // Светящийся жирный текст SASNY V1.0
         Color glowTextColor = Color.FromArgb((int)(90 + pulse * 100), 0, 235, 255);
-        new TextElement(
+        new UIText(
             "SASNY V1.0",
-            new PointF(x + width / 2f + 1.5f, y + 7.5f),
+            new Point(x + width / 2 + 2, y + 8),
             0.78f,
             glowTextColor,
-            GTA.UI.Font.ChaletComprimeCologne,
-            Alignment.Center
+            GTA.Font.ChaletComprimeCologne,
+            true
         ).Draw();
 
         Color mainTitleColor = Color.FromArgb(255, (int)(180 + pulse * 75), 255, 255);
-        new TextElement(
+        new UIText(
             "SASNY V1.0",
-            new PointF(x + width / 2f, y + 6f),
+            new Point(x + width / 2, y + 6),
             0.78f,
             mainTitleColor,
-            GTA.UI.Font.ChaletComprimeCologne,
-            Alignment.Center
+            GTA.Font.ChaletComprimeCologne,
+            true
         ).Draw();
 
         // Подзаголовок (текущий каталог)
-        float subY = y + headerHeight;
-        new ContainerElement(
-            new PointF(x, subY),
-            new SizeF(width, subHeaderHeight),
+        int subY = y + headerHeight;
+        new UIRectangle(
+            new Point(x, subY),
+            new Size(width, subHeaderHeight),
             Color.FromArgb(230, 22, 28, 42)
         ).Draw();
 
-        new TextElement(
-            GetCurrentMenuTitle(),
-            new PointF(x + 12f, subY + 4f),
+        new UIText(
+            GetCurrentMenuTitle() + " (" + (selectedIndex + 1) + "/" + items.Count + ")",
+            new Point(x + 12, subY + 4),
             0.34f,
             Color.FromArgb(255, 0, 210, 255),
-            GTA.UI.Font.ChaletLondon,
-            Alignment.Left
-        ).Draw();
-
-        new TextElement(
-            (selectedIndex + 1) + " / " + items.Count,
-            new PointF(x + width - 12f, subY + 4f),
-            0.32f,
-            Color.FromArgb(200, 180, 195, 215),
-            GTA.UI.Font.ChaletLondon,
-            Alignment.Right
+            GTA.Font.ChaletLondon,
+            false
         ).Draw();
 
         // Пункты меню
-        float listY = subY + subHeaderHeight;
+        int listY = subY + subHeaderHeight;
         for (int i = 0; i < visibleCount; i++)
         {
             int idx = scrollOffset + i;
@@ -699,36 +687,36 @@ public class SasnyTrainer : Script
 
             MenuItem item = items[idx];
             bool isSelected = (idx == selectedIndex);
-            float iy = listY + i * itemHeight;
+            int iy = listY + i * itemHeight;
 
             Color bgColor = isSelected
                 ? Color.FromArgb(235, 35, 110, 160)
                 : Color.FromArgb(215, 16, 18, 24);
 
-            new ContainerElement(
-                new PointF(x, iy),
-                new SizeF(width, itemHeight),
+            new UIRectangle(
+                new Point(x, iy),
+                new Size(width, itemHeight),
                 bgColor
             ).Draw();
 
             // Акцентная полоска слева на выбранном пункте
             if (isSelected)
             {
-                new ContainerElement(
-                    new PointF(x, iy),
-                    new SizeF(4f, itemHeight),
+                new UIRectangle(
+                    new Point(x, iy),
+                    new Size(4, itemHeight),
                     Color.FromArgb(255, 0, 235, 255)
                 ).Draw();
             }
 
             Color textColor = isSelected ? Color.White : Color.FromArgb(230, 220, 225, 235);
-            new TextElement(
+            new UIText(
                 item.Label,
-                new PointF(x + 12f, iy + 5f),
+                new Point(x + 12, iy + 5),
                 0.35f,
                 textColor,
-                GTA.UI.Font.ChaletLondon,
-                Alignment.Left
+                GTA.Font.ChaletLondon,
+                false
             ).Draw();
 
             // Мигающий зелёный / красный кружок для переключателей
@@ -740,66 +728,65 @@ public class SasnyTrainer : Script
                     ? Color.FromArgb(blinkAlpha, 40, 255, 95)
                     : Color.FromArgb(blinkAlpha, 255, 45, 55);
 
-                DrawBlinkingDot(x + width - 20f, iy + itemHeight / 2f, dotColor);
+                DrawBlinkingDot(x + width - 20, iy + itemHeight / 2, dotColor);
             }
         }
 
         // Нижняя подсказка управления
-        float footY = listY + visibleCount * itemHeight;
-        new ContainerElement(
-            new PointF(x, footY),
-            new SizeF(width, footerHeight),
+        int footY = listY + visibleCount * itemHeight;
+        new UIRectangle(
+            new Point(x, footY),
+            new Size(width, footerHeight),
             Color.FromArgb(230, 12, 14, 20)
         ).Draw();
 
-        new TextElement(
+        new UIText(
             "Стрелки: выбор | Enter: ОК | Backspace: назад | F9: скрыть",
-            new PointF(x + width / 2f, footY + 4f),
+            new Point(x + width / 2, footY + 4),
             0.25f,
             Color.FromArgb(190, 170, 185, 205),
-            GTA.UI.Font.ChaletLondon,
-            Alignment.Center
+            GTA.Font.ChaletLondon,
+            true
         ).Draw();
     }
 
-    // Рисуем аккуратный круглый индикатор (из 2 перекрывающихся прямоугольников + свечение)
-    private void DrawBlinkingDot(float cx, float cy, Color color)
+    // Рисуем аккуратный круглый индикатор
+    private void DrawBlinkingDot(int cx, int cy, Color color)
     {
         Color halo = Color.FromArgb(color.A / 3, color.R, color.G, color.B);
-        new ContainerElement(new PointF(cx - 7f, cy - 7f), new SizeF(14f, 14f), halo).Draw();
-        new ContainerElement(new PointF(cx - 5f, cy - 3f), new SizeF(10f, 6f), color).Draw();
-        new ContainerElement(new PointF(cx - 3f, cy - 5f), new SizeF(6f, 10f), color).Draw();
+        new UIRectangle(new Point(cx - 7, cy - 7), new Size(14, 14), halo).Draw();
+        new UIRectangle(new Point(cx - 5, cy - 3), new Size(10, 6), color).Draw();
+        new UIRectangle(new Point(cx - 3, cy - 5), new Size(6, 10), color).Draw();
     }
 
     private void DrawHint()
     {
         if (string.IsNullOrEmpty(hintText) || Game.GameTime > hintEndTime) return;
 
-        float screenW = GTA.UI.Screen.ScaledWidth;
-        float boxW = 340f;
-        float boxH = 72f;
-        float bx = screenW - boxW - 22f;
-        float by = 22f;
+        int boxW = 350;
+        int boxH = 74;
+        int bx = GTA.UI.WIDTH - boxW - 22;
+        int by = 22;
 
-        new ContainerElement(
-            new PointF(bx - 2f, by - 2f),
-            new SizeF(boxW + 4f, boxH + 4f),
+        new UIRectangle(
+            new Point(bx - 2, by - 2),
+            new Size(boxW + 4, boxH + 4),
             Color.FromArgb(180, 0, 220, 255)
         ).Draw();
 
-        new ContainerElement(
-            new PointF(bx, by),
-            new SizeF(boxW, boxH),
+        new UIRectangle(
+            new Point(bx, by),
+            new Size(boxW, boxH),
             Color.FromArgb(230, 14, 18, 28)
         ).Draw();
 
-        new TextElement(
+        new UIText(
             hintText,
-            new PointF(bx + 12f, by + 10f),
+            new Point(bx + 12, by + 10),
             0.34f,
             Color.White,
-            GTA.UI.Font.ChaletLondon,
-            Alignment.Left
+            GTA.Font.ChaletLondon,
+            false
         ).Draw();
     }
 
