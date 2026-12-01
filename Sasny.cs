@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using GTA;
 using GTA.Math;
 using GTA.Native;
+using GTA.UI;
 
 public class SasnyTrainer : Script
 {
@@ -61,8 +62,8 @@ public class SasnyTrainer : Script
     private readonly List<Ped> enemies = new List<Ped>();
     private readonly Random crowdRng = new Random();
     private const int MaxCrowdPerSide = 20;
-    private int allyRelGroup = 0;
-    private int enemyRelGroup = 0;
+    private RelationshipGroup allyRelGroup;
+    private RelationshipGroup enemyRelGroup;
     private bool relGroupsInit = false;
 
     // --- Список машин для спавна (GTA V Legacy) ---
@@ -285,13 +286,13 @@ public class SasnyTrainer : Script
                 Ped ped = Game.Player.Character;
                 if (flyMode)
                 {
-                    ped.FreezePosition = true;
+                    ped.IsPositionFrozen = true;
                     Function.Call(Hash.SET_ENTITY_HAS_GRAVITY, ped.Handle, false);
                     ShowHint("Полёт включён!\nWASD + Мышь — полёт\nShift — быстрее | Пробел/Ctrl — вверх/вниз", 10000);
                 }
                 else
                 {
-                    ped.FreezePosition = false;
+                    ped.IsPositionFrozen = false;
                     Function.Call(Hash.SET_ENTITY_HAS_GRAVITY, ped.Handle, true);
                 }
             }));
@@ -610,17 +611,14 @@ public class SasnyTrainer : Script
         if (relGroupsInit) return;
         allyRelGroup = World.AddRelationshipGroup("SASNY_ALLY");
         enemyRelGroup = World.AddRelationshipGroup("SASNY_ENEMY");
-        int playerGroupHash = Game.GenerateHash("PLAYER");
+        RelationshipGroup playerRelGroup = Game.Player.Character.RelationshipGroup;
 
-        World.SetRelationshipBetweenGroups(Relationship.Companion, allyRelGroup, playerGroupHash);
-        World.SetRelationshipBetweenGroups(Relationship.Companion, playerGroupHash, allyRelGroup);
-        World.SetRelationshipBetweenGroups(Relationship.Companion, allyRelGroup, allyRelGroup);
+        allyRelGroup.SetRelationshipBetweenGroups(playerRelGroup, Relationship.Companion, true);
+        allyRelGroup.SetRelationshipBetweenGroups(allyRelGroup, Relationship.Companion, true);
 
-        World.SetRelationshipBetweenGroups(Relationship.Hate, enemyRelGroup, playerGroupHash);
-        World.SetRelationshipBetweenGroups(Relationship.Hate, playerGroupHash, enemyRelGroup);
-        World.SetRelationshipBetweenGroups(Relationship.Hate, enemyRelGroup, allyRelGroup);
-        World.SetRelationshipBetweenGroups(Relationship.Hate, allyRelGroup, enemyRelGroup);
-        World.SetRelationshipBetweenGroups(Relationship.Companion, enemyRelGroup, enemyRelGroup);
+        enemyRelGroup.SetRelationshipBetweenGroups(playerRelGroup, Relationship.Hate, true);
+        enemyRelGroup.SetRelationshipBetweenGroups(allyRelGroup, Relationship.Hate, true);
+        enemyRelGroup.SetRelationshipBetweenGroups(enemyRelGroup, Relationship.Companion, true);
 
         relGroupsInit = true;
     }
@@ -830,7 +828,7 @@ public class SasnyTrainer : Script
 
         if (menuOpen)
         {
-            Game.DisableControlThisFrame(0, GTA.Control.Phone);
+            Game.DisableControlThisFrame(GTA.Control.Phone);
             DrawMenu();
         }
 
@@ -884,7 +882,7 @@ public class SasnyTrainer : Script
 
         if (flyMode)
         {
-            ped.FreezePosition = true;
+            ped.IsPositionFrozen = true;
             Function.Call(Hash.SET_ENTITY_HAS_GRAVITY, ped.Handle, false);
 
             Vector3 camDir = GameplayCamera.Direction;
@@ -1017,66 +1015,66 @@ public class SasnyTrainer : Script
         var items = GetCurrentItems();
         int visibleCount = Math.Min(items.Count, MaxVisibleItems);
 
-        int x = 22;
-        int y = 22;
-        int width = 325;
-        int headerHeight = 52;
-        int subHeaderHeight = 26;
-        int itemHeight = 30;
-        int footerHeight = 24;
+        float x = 22f;
+        float y = 22f;
+        float width = 325f;
+        float headerHeight = 52f;
+        float subHeaderHeight = 26f;
+        float itemHeight = 30f;
+        float footerHeight = 24f;
 
         double pulse = (Math.Sin(Game.GameTime / 220.0) + 1.0) * 0.5;
         int glowAlpha = (int)(120 + pulse * 135);
 
-        new UIRectangle(
-            new Point(x - 2, y - 2),
-            new Size(width + 4, headerHeight + 4),
+        new ContainerElement(
+            new PointF(x - 2f, y - 2f),
+            new SizeF(width + 4f, headerHeight + 4f),
             Color.FromArgb(glowAlpha, 0, 220, 255)
         ).Draw();
 
-        new UIRectangle(
-            new Point(x, y),
-            new Size(width, headerHeight),
+        new ContainerElement(
+            new PointF(x, y),
+            new SizeF(width, headerHeight),
             Color.FromArgb(240, 14, 18, 28)
         ).Draw();
 
         Color glowTextColor = Color.FromArgb((int)(90 + pulse * 100), 0, 235, 255);
-        new UIText(
+        new TextElement(
             "SASNY V1.1",
-            new Point(x + width / 2 + 2, y + 8),
+            new PointF(x + width / 2f + 2f, y + 8f),
             0.78f,
             glowTextColor,
-            GTA.Font.ChaletComprimeCologne,
-            true
+            GTA.UI.Font.ChaletComprimeCologne,
+            Alignment.Center
         ).Draw();
 
         Color mainTitleColor = Color.FromArgb(255, (int)(180 + pulse * 75), 255, 255);
-        new UIText(
+        new TextElement(
             "SASNY V1.1",
-            new Point(x + width / 2, y + 6),
+            new PointF(x + width / 2f, y + 6f),
             0.78f,
             mainTitleColor,
-            GTA.Font.ChaletComprimeCologne,
-            true
+            GTA.UI.Font.ChaletComprimeCologne,
+            Alignment.Center
         ).Draw();
 
-        int subY = y + headerHeight;
-        new UIRectangle(
-            new Point(x, subY),
-            new Size(width, subHeaderHeight),
+        float subY = y + headerHeight;
+        new ContainerElement(
+            new PointF(x, subY),
+            new SizeF(width, subHeaderHeight),
             Color.FromArgb(230, 22, 28, 42)
         ).Draw();
 
-        new UIText(
+        new TextElement(
             GetCurrentMenuTitle() + " (" + (selectedIndex + 1) + "/" + items.Count + ")",
-            new Point(x + 12, subY + 4),
+            new PointF(x + 12f, subY + 4f),
             0.34f,
             Color.FromArgb(255, 0, 210, 255),
-            GTA.Font.ChaletLondon,
-            false
+            GTA.UI.Font.ChaletLondon,
+            Alignment.Left
         ).Draw();
 
-        int listY = subY + subHeaderHeight;
+        float listY = subY + subHeaderHeight;
         for (int i = 0; i < visibleCount; i++)
         {
             int idx = scrollOffset + i;
@@ -1084,35 +1082,35 @@ public class SasnyTrainer : Script
 
             MenuItem item = items[idx];
             bool isSelected = (idx == selectedIndex);
-            int iy = listY + i * itemHeight;
+            float iy = listY + i * itemHeight;
 
             Color bgColor = isSelected
                 ? Color.FromArgb(235, 35, 110, 160)
                 : Color.FromArgb(215, 16, 18, 24);
 
-            new UIRectangle(
-                new Point(x, iy),
-                new Size(width, itemHeight),
+            new ContainerElement(
+                new PointF(x, iy),
+                new SizeF(width, itemHeight),
                 bgColor
             ).Draw();
 
             if (isSelected)
             {
-                new UIRectangle(
-                    new Point(x, iy),
-                    new Size(4, itemHeight),
+                new ContainerElement(
+                    new PointF(x, iy),
+                    new SizeF(4f, itemHeight),
                     Color.FromArgb(255, 0, 235, 255)
                 ).Draw();
             }
 
             Color textColor = isSelected ? Color.White : Color.FromArgb(230, 220, 225, 235);
-            new UIText(
+            new TextElement(
                 item.Label,
-                new Point(x + 12, iy + 5),
+                new PointF(x + 12f, iy + 5f),
                 0.35f,
                 textColor,
-                GTA.Font.ChaletLondon,
-                false
+                GTA.UI.Font.ChaletLondon,
+                Alignment.Left
             ).Draw();
 
             if (item.IsToggle && item.GetState != null)
@@ -1123,63 +1121,63 @@ public class SasnyTrainer : Script
                     ? Color.FromArgb(blinkAlpha, 40, 255, 95)
                     : Color.FromArgb(blinkAlpha, 255, 45, 55);
 
-                DrawBlinkingDot(x + width - 20, iy + itemHeight / 2, dotColor);
+                DrawBlinkingDot(x + width - 20f, iy + itemHeight / 2f, dotColor);
             }
         }
 
-        int footY = listY + visibleCount * itemHeight;
-        new UIRectangle(
-            new Point(x, footY),
-            new Size(width, footerHeight),
+        float footY = listY + visibleCount * itemHeight;
+        new ContainerElement(
+            new PointF(x, footY),
+            new SizeF(width, footerHeight),
             Color.FromArgb(230, 12, 14, 20)
         ).Draw();
 
-        new UIText(
+        new TextElement(
             "Стрелки: выбор | Enter: ОК | Backspace: назад | F9: скрыть",
-            new Point(x + width / 2, footY + 4),
+            new PointF(x + width / 2f, footY + 4f),
             0.25f,
             Color.FromArgb(190, 170, 185, 205),
-            GTA.Font.ChaletLondon,
-            true
+            GTA.UI.Font.ChaletLondon,
+            Alignment.Center
         ).Draw();
     }
 
-    private void DrawBlinkingDot(int cx, int cy, Color color)
+    private void DrawBlinkingDot(float cx, float cy, Color color)
     {
         Color halo = Color.FromArgb(color.A / 3, color.R, color.G, color.B);
-        new UIRectangle(new Point(cx - 7, cy - 7), new Size(14, 14), halo).Draw();
-        new UIRectangle(new Point(cx - 5, cy - 3), new Size(10, 6), color).Draw();
-        new UIRectangle(new Point(cx - 3, cy - 5), new Size(6, 10), color).Draw();
+        new ContainerElement(new PointF(cx - 7f, cy - 7f), new SizeF(14f, 14f), halo).Draw();
+        new ContainerElement(new PointF(cx - 5f, cy - 3f), new SizeF(10f, 6f), color).Draw();
+        new ContainerElement(new PointF(cx - 3f, cy - 5f), new SizeF(6f, 10f), color).Draw();
     }
 
     private void DrawHint()
     {
         if (string.IsNullOrEmpty(hintText) || Game.GameTime > hintEndTime) return;
 
-        int boxW = 360;
-        int boxH = 76;
-        int bx = GTA.UI.WIDTH - boxW - 22;
-        int by = 22;
+        float boxW = 360f;
+        float boxH = 76f;
+        float bx = GTA.UI.Screen.ScaledWidth - boxW - 22f;
+        float by = 22f;
 
-        new UIRectangle(
-            new Point(bx - 2, by - 2),
-            new Size(boxW + 4, boxH + 4),
+        new ContainerElement(
+            new PointF(bx - 2f, by - 2f),
+            new SizeF(boxW + 4f, boxH + 4f),
             Color.FromArgb(180, 0, 220, 255)
         ).Draw();
 
-        new UIRectangle(
-            new Point(bx, by),
-            new Size(boxW, boxH),
+        new ContainerElement(
+            new PointF(bx, by),
+            new SizeF(boxW, boxH),
             Color.FromArgb(230, 14, 18, 28)
         ).Draw();
 
-        new UIText(
+        new TextElement(
             hintText,
-            new Point(bx + 12, by + 10),
+            new PointF(bx + 12f, by + 10f),
             0.34f,
             Color.White,
-            GTA.Font.ChaletLondon,
-            false
+            GTA.UI.Font.ChaletLondon,
+            Alignment.Left
         ).Draw();
     }
 
