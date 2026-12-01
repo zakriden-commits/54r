@@ -22,6 +22,7 @@ public class SasnyTrainer : Script
     // --- Подсказка в правом верхнем углу ---
     private string hintText = "";
     private int hintEndTime = 0;
+    private bool firstTick = true;
 
     // --- Функции: Игрок ---
     private bool godMode = false;
@@ -204,7 +205,6 @@ public class SasnyTrainer : Script
     {
         Tick += OnTick;
         KeyDown += OnKeyDown;
-        ShowHint("SASNY V1.2 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
     }
 
     private void ShowHint(string text, int durationMs = 10000)
@@ -911,6 +911,12 @@ public class SasnyTrainer : Script
 
     private void OnTick(object sender, EventArgs e)
     {
+        if (firstTick)
+        {
+            firstTick = false;
+            ShowHint("SASNY V1.2 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
+        }
+
         UpdatePlayerFeatures();
         UpdateWeaponFeatures();
         UpdateVehicleFeatures();
