@@ -78,17 +78,17 @@ public class SasnyTrainer : Script
     private bool chaosMode = false;
     private int lastChaosTick = 0;
 
-    // --- Космос (Луна, Марс, Земля) ---
+    // --- Космос (Луна, Марс, Земля — далеко над океаном, чтобы город не был виден) ---
     private bool spaceMode = false;
     private bool inSpace = false;
     private Vector3 savedEarthPos = new Vector3(-75f, -818f, 326f);
     private readonly List<Prop> spaceProps = new List<Prop>();
-    private readonly List<Ped> spaceAliens = new List<Ped>();
-    private readonly Vector3 spaceSpawnPos = new Vector3(0f, 0f, 2605f);
-    private readonly Vector3 earthPlanetPos = new Vector3(0f, -135f, 2555f);
-    private readonly Vector3 moonPlanetPos = new Vector3(-115f, 115f, 2600f);
-    private readonly Vector3 marsPlanetPos = new Vector3(115f, 115f, 2605f);
-    private bool aliensAlerted = false;
+    private readonly List<Ped> spaceHumans = new List<Ped>();
+    private readonly Vector3 spaceSpawnPos = new Vector3(4800f, 4800f, 2810f);
+    private readonly Vector3 earthPlanetPos = new Vector3(4800f, 4660f, 2760f);
+    private readonly Vector3 moonPlanetPos = new Vector3(4690f, 4910f, 2800f);
+    private readonly Vector3 marsPlanetPos = new Vector3(4910f, 4910f, 2805f);
+    private bool spaceHumansHostile = false;
 
     // --- Список машин для спавна (GTA V Legacy) ---
     private readonly List<Tuple<string, string>> vehicleList = new List<Tuple<string, string>>
@@ -1171,37 +1171,107 @@ public class SasnyTrainer : Script
 
     private int lastCrowdAiTick = 0;
 
+    private bool IsMeleeOrUnarmed(Ped p)
+    {
+        if (p == null || !p.Exists()) return true;
+        WeaponHash w = p.Weapons.Current.Hash;
+        return w == WeaponHash.Unarmed || w == WeaponHash.Knife || w == WeaponHash.Nightstick ||
+               w == WeaponHash.Hammer || w == WeaponHash.Bat || w == WeaponHash.Crowbar ||
+               w == WeaponHash.GolfClub || w == WeaponHash.Bottle || w == WeaponHash.Dagger ||
+               w == WeaponHash.Hatchet || w == WeaponHash.KnuckleDuster || w == WeaponHash.Machete ||
+               w == WeaponHash.Flashlight;
+    }
+
     private void UpdateCrowdFeatures()
     {
         Ped playerPed = Game.Player.Character;
         Vector3 playerPos = playerPed.Position;
-        bool runAiScan = (Game.GameTime - lastCrowdAiTick > 800);
+        bool runAiScan = (Game.GameTime - lastCrowdAiTick > 600);
         if (runAiScan) lastCrowdAiTick = Game.GameTime;
 
-        // Ищем обидчика, который ударил/стрелял в игрока
-        Ped attacker = null;
+        Ped attackerPed = null;
+        bool attackerUsesGun = false;
+        Vehicle offendingVeh = null;
+
         if (runAiScan && allies.Count > 0)
         {
-            Ped[] nearby = World.GetNearbyPeds(playerPed, 45f);
-            foreach (Ped p in nearby)
+            // 1. Проверяем урон от транспорта (по игроку ИЛИ по любому союзнику)
+            Vehicle[] nearbyVehs = World.GetNearbyVehicles(playerPed, 45f);
+            foreach (Vehicle v in nearbyVehs)
             {
-                if (p == null || !p.Exists() || p.IsDead || p == playerPed) continue;
-                if (allies.Contains(p)) continue;
+                if (v == null || !v.Exists()) continue;
+                if (playerPed.IsInVehicle() && playerPed.CurrentVehicle == v) continue;
 
-                if (Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, playerPed.Handle, p.Handle, true) ||
-                    (p.IsInCombat && p.CombatTarget == playerPed))
+                bool hitSomeone = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, playerPed.Handle, v.Handle, true);
+                if (hitSomeone)
                 {
-                    attacker = p;
+                    Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, playerPed.Handle);
+                }
+                else
+                {
+                    foreach (Ped a in allies)
+                    {
+                        if (a != null && a.Exists() && !a.IsDead &&
+                            Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, a.Handle, v.Handle, true))
+                        {
+                            Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, a.Handle);
+                            hitSomeone = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (hitSomeone)
+                {
+                    offendingVeh = v;
                     break;
                 }
             }
-            if (attacker != null)
+
+            // 2. Проверяем урон от NPC (по игроку ИЛИ по любому союзнику) + определяем тип оружия
+            if (offendingVeh == null)
             {
-                Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, playerPed.Handle);
+                Ped[] nearbyPeds = World.GetNearbyPeds(playerPed, 45f);
+                foreach (Ped p in nearbyPeds)
+                {
+                    if (p == null || !p.Exists() || p.IsDead || p == playerPed) continue;
+                    if (allies.Contains(p)) continue;
+
+                    bool attackedGroup = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, playerPed.Handle, p.Handle, true);
+                    if (attackedGroup)
+                    {
+                        Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, playerPed.Handle);
+                    }
+                    else
+                    {
+                        foreach (Ped a in allies)
+                        {
+                            if (a != null && a.Exists() && !a.IsDead &&
+                                Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, a.Handle, p.Handle, true))
+                            {
+                                Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, a.Handle);
+                                attackedGroup = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!attackedGroup && p.IsInCombat && (p.CombatTarget == playerPed || allies.Contains(p.CombatTarget)))
+                    {
+                        attackedGroup = true;
+                    }
+
+                    if (attackedGroup)
+                    {
+                        attackerPed = p;
+                        attackerUsesGun = !IsMeleeOrUnarmed(p);
+                        break;
+                    }
+                }
             }
         }
 
-        // Обновляем союзников: свободное движение, защита игрока, уклонения, x10 догон (>45м)
+        // Обновляем союзников: защита от авто, ответ по типу оружия (кулаки vs огнестрел), патруль, x10 догон (>45м)
         for (int i = allies.Count - 1; i >= 0; i--)
         {
             Ped ally = allies[i];
@@ -1218,10 +1288,46 @@ public class SasnyTrainer : Script
                 continue;
             }
 
-            // Если кто-то напал на игрока — союзники сразу кидаются на обидчика!
-            if (attacker != null && !ally.IsInCombat)
+            // Реакция на транспорт, сбивший игрока или союзника: открываем огонь по машине!
+            if (offendingVeh != null)
             {
-                Function.Call(Hash.TASK_COMBAT_PED, ally.Handle, attacker.Handle, 0, 16);
+                if (ally.IsHuman)
+                {
+                    ally.Weapons.Give(WeaponHash.Pistol, 999, true, true);
+                    ally.Weapons.Select(WeaponHash.Pistol);
+                }
+                Ped driver = offendingVeh.Driver;
+                if (driver != null && driver.Exists() && !driver.IsDead && driver != playerPed)
+                {
+                    Function.Call(Hash.TASK_COMBAT_PED, ally.Handle, driver.Handle, 0, 16);
+                }
+                else
+                {
+                    Function.Call(Hash.TASK_SHOOT_AT_ENTITY, ally.Handle, offendingVeh.Handle, 6000, Game.GenerateHash("FIRING_PATTERN_FULL_AUTO"));
+                }
+                continue;
+            }
+
+            // Реакция на обидчика с учётом типа урона (ближний бой -> кулаки, огнестрел -> оружие)
+            if (attackerPed != null)
+            {
+                if (ally.IsHuman)
+                {
+                    if (attackerUsesGun)
+                    {
+                        ally.Weapons.Give(WeaponHash.Pistol, 999, true, true);
+                        ally.Weapons.Select(WeaponHash.Pistol);
+                    }
+                    else
+                    {
+                        ally.Weapons.Select(WeaponHash.Unarmed);
+                    }
+                }
+
+                if (!ally.IsInCombat || ally.CombatTarget != attackerPed)
+                {
+                    Function.Call(Hash.TASK_COMBAT_PED, ally.Handle, attackerPed.Handle, 0, 16);
+                }
                 continue;
             }
 
@@ -1255,7 +1361,6 @@ public class SasnyTrainer : Script
             }
             else if (runAiScan && !ally.IsInVehicle() && !ally.IsWalking && !ally.IsRunning)
             {
-                // Свободно ходят/патрулируют вокруг игрока, а не стоят кучкой как овощи
                 Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
                 float rx = (float)(crowdRng.NextDouble() * 16.0 - 8.0);
                 float ry = (float)(crowdRng.NextDouble() * 16.0 - 8.0);
@@ -1338,57 +1443,80 @@ public class SasnyTrainer : Script
 
         if (!inSpace) return;
 
-        // Держим тёмную космическую атмосферу и лунную гравитацию
+        // Держим глубокую ночь и отключаем все огни города
         Function.Call(Hash.SET_CLOCK_TIME, 0, 0, 0);
-        Function.Call(Hash.SET_GRAVITY_LEVEL, 2);
+        Function.Call(Hash.SET_ARTIFICIAL_LIGHTS_STATE, true);
 
-        // Рисуем 3 планеты так, чтобы их было чётко видно издалека в космосе!
-        // Земля (сине-зелёная)
-        World.DrawMarker(MarkerType.DebugSphere, earthPlanetPos, Vector3.Zero, Vector3.Zero, new Vector3(36f, 36f, 36f), Color.FromArgb(190, 30, 140, 255));
-        World.DrawMarker(MarkerType.DebugSphere, earthPlanetPos, Vector3.Zero, Vector3.Zero, new Vector3(40f, 40f, 40f), Color.FromArgb(60, 80, 220, 255));
+        // Правильная гравитация:
+        // На планетах (Луна / Марс) — планетная гравитация (уровень 1, можно ходить и стреляться)
+        // В открытом космосе между планетами — невесомость (уровень 3)
+        float distToMoon = playerPed.Position.DistanceTo(moonPlanetPos);
+        float distToMars = playerPed.Position.DistanceTo(marsPlanetPos);
+        if (distToMoon < 48f || distToMars < 48f)
+        {
+            Function.Call(Hash.SET_GRAVITY_LEVEL, 1);
+        }
+        else
+        {
+            Function.Call(Hash.SET_GRAVITY_LEVEL, 3);
+        }
 
-        // Луна (серо-белая, с инопланетянами)
-        World.DrawMarker(MarkerType.DebugSphere, moonPlanetPos - new Vector3(0f, 0f, 16f), Vector3.Zero, Vector3.Zero, new Vector3(34f, 34f, 34f), Color.FromArgb(200, 210, 215, 225));
-        World.DrawMarker(MarkerType.DebugSphere, moonPlanetPos - new Vector3(0f, 0f, 16f), Vector3.Zero, Vector3.Zero, new Vector3(39f, 39f, 39f), Color.FromArgb(55, 255, 255, 255));
-
-        // Марс (красно-оранжевый, пустая планета)
-        World.DrawMarker(MarkerType.DebugSphere, marsPlanetPos - new Vector3(0f, 0f, 16f), Vector3.Zero, Vector3.Zero, new Vector3(34f, 34f, 34f), Color.FromArgb(200, 230, 75, 35));
-        World.DrawMarker(MarkerType.DebugSphere, marsPlanetPos - new Vector3(0f, 0f, 16f), Vector3.Zero, Vector3.Zero, new Vector3(39f, 39f, 39f), Color.FromArgb(55, 255, 110, 50));
+        // Аккуратный ориентир Земли (синее свечение вдалеке, без слепящих "светильников")
+        World.DrawMarker(MarkerType.DebugSphere, earthPlanetPos, Vector3.Zero, Vector3.Zero, new Vector3(32f, 32f, 32f), Color.FromArgb(110, 20, 100, 220));
 
         // Если игрок подлетел и коснулся Земли — плавный возврат обратно в Лос-Сантос!
-        if (playerPed.Position.DistanceTo(earthPlanetPos) < 40f || playerPed.Position.Z < 2100f)
+        if (playerPed.Position.DistanceTo(earthPlanetPos) < 38f || playerPed.Position.Z < 2200f)
         {
             ExitSpaceToEarth();
             return;
         }
 
-        // Проверяем, заметили ли инопланетяне игрока на Луне
-        float distToMoon = playerPed.Position.DistanceTo(moonPlanetPos);
-        if (distToMoon < 55f)
+        // Логика людей на Луне: ходят естественно, вступают в перестрелку ТОЛЬКО если игрок их атакует!
+        if (distToMoon < 65f)
         {
-            if (!aliensAlerted)
+            for (int i = spaceHumans.Count - 1; i >= 0; i--)
             {
-                aliensAlerted = true;
-                ShowHint("Вы на ЛУНЕ! Инопланетяне заметили вас и атакуют!", 6000);
-            }
+                Ped human = spaceHumans[i];
+                if (human == null || !human.Exists())
+                {
+                    spaceHumans.RemoveAt(i);
+                    continue;
+                }
+                if (human.IsDead)
+                {
+                    human.MarkAsNoLongerNeeded();
+                    spaceHumans.RemoveAt(i);
+                    continue;
+                }
 
-            for (int i = spaceAliens.Count - 1; i >= 0; i--)
-            {
-                Ped alien = spaceAliens[i];
-                if (alien == null || !alien.Exists())
+                // Проверяем, атаковал ли игрок кого-то из людей на Луне
+                if (!spaceHumansHostile)
                 {
-                    spaceAliens.RemoveAt(i);
-                    continue;
+                    if (Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, human.Handle, playerPed.Handle, true) ||
+                        (playerPed.IsShooting && human.Position.DistanceTo(playerPed.Position) < 35f))
+                    {
+                        spaceHumansHostile = true;
+                        ShowHint("Люди на Луне вступили с вами в перестрелку!", 5000);
+                    }
                 }
-                if (alien.IsDead)
+
+                if (spaceHumansHostile)
                 {
-                    alien.MarkAsNoLongerNeeded();
-                    spaceAliens.RemoveAt(i);
-                    continue;
+                    if (!human.IsInCombat && !human.IsRagdoll)
+                    {
+                        Function.Call(Hash.TASK_COMBAT_PED, human.Handle, playerPed.Handle, 0, 16);
+                    }
                 }
-                if (!alien.IsInCombat && !alien.IsRagdoll)
+                else
                 {
-                    Function.Call(Hash.TASK_COMBAT_PED, alien.Handle, playerPed.Handle, 0, 16);
+                    // Спокойно и естественно ходят по поверхности Луны
+                    if (!human.IsWalking && !human.IsRunning)
+                    {
+                        float rx = (float)(crowdRng.NextDouble() * 24.0 - 12.0);
+                        float ry = (float)(crowdRng.NextDouble() * 24.0 - 12.0);
+                        Vector3 walkPos = moonPlanetPos + new Vector3(rx, ry, 0.5f);
+                        Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, human.Handle, walkPos.X, walkPos.Y, walkPos.Z, 1.0f, 6000, 0f, 1.0f);
+                    }
                 }
             }
         }
@@ -1399,82 +1527,68 @@ public class SasnyTrainer : Script
         Ped playerPed = Game.Player.Character;
         savedEarthPos = new Vector3(playerPed.Position.X, playerPed.Position.Y, 350f);
 
-        // Плавное угасание экрана
         GTA.UI.Screen.FadeOut(700);
         Script.Wait(750);
 
         CleanupSpace();
         inSpace = true;
-        aliensAlerted = false;
+        spaceHumansHostile = false;
 
-        // Тёмная космическая атмосфера и лунная гравитация
+        // Глубокий космос: ночь, отключены все фонари/огни города, тёмный фильтр неба
         Function.Call(Hash.SET_CLOCK_TIME, 0, 0, 0);
+        Function.Call(Hash.SET_ARTIFICIAL_LIGHTS_STATE, true);
         Function.Call(Hash.CLEAR_OVERRIDE_WEATHER);
         Function.Call(Hash.SET_WEATHER_TYPE_NOW_PERSIST, "CLEAR");
-        Function.Call(Hash.SET_GRAVITY_LEVEL, 2);
+        Function.Call(Hash.SET_TIMECYCLE_MODIFIER, "MP_arena_theme_night");
+        Function.Call(Hash.SET_GRAVITY_LEVEL, 3);
 
-        // Строим твёрдые площадки для Луны и Марса (чтобы можно было ходить и сажать авто)
-        BuildPlanetPlatform(moonPlanetPos);
-        BuildPlanetPlatform(marsPlanetPos);
+        // Строим каменистые поверхности Луны и Марса (реальные породы/скалы без "светильников")
+        BuildPlanetSurface(moonPlanetPos, "prop_rock_4_big");
+        BuildPlanetSurface(marsPlanetPos, "prop_rock_4_c");
 
-        // Спавним инопланетян на Луне (большинство с кулаками, 2 — с лазерным оружием!)
+        // Спавним людей на Луне (ведут себя естественно, с оружием, отвечают на атаку игрока)
         EnsureRelationshipGroups();
-        Model alienModel = new Model("s_m_m_movalien_01");
-        alienModel.Request(2000);
-        if (alienModel.IsLoaded)
+        string[] humanModels = new string[] { "s_m_y_marine_01", "s_m_m_movspace_01", "s_m_y_swat_01" };
+        for (int i = 0; i < 8; i++)
         {
-            for (int i = 0; i < 8; i++)
+            Model m = new Model(humanModels[i % humanModels.Length]);
+            m.Request(1500);
+            if (!m.IsLoaded) continue;
+
+            float angle = (float)(i * (Math.PI * 2.0 / 8.0));
+            Vector3 hPos = moonPlanetPos + new Vector3((float)Math.Cos(angle) * 14f, (float)Math.Sin(angle) * 14f, 1.5f);
+            Ped human = World.CreatePed(m, hPos);
+            m.MarkAsNoLongerNeeded();
+
+            if (human != null)
             {
-                float angle = (float)(i * (Math.PI * 2.0 / 8.0));
-                Vector3 aPos = moonPlanetPos + new Vector3((float)Math.Cos(angle) * 14f, (float)Math.Sin(angle) * 14f, 1.5f);
-                Ped alien = World.CreatePed(alienModel, aPos);
-                if (alien != null)
-                {
-                    alien.MaxHealth = 250;
-                    alien.Health = 250;
-                    alien.RelationshipGroup = enemyRelGroup;
-                    Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, alien.Handle, 0, false);
-                    Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, alien.Handle, 46, true);
-                    Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, alien.Handle, 5, true);
+                human.MaxHealth = 300;
+                human.Health = 300;
+                Function.Call(Hash.SET_PED_COMBAT_ABILITY, human.Handle, 2);
+                Function.Call(Hash.SET_PED_COMBAT_MOVEMENT, human.Handle, 2);
+                Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, human.Handle, 0, false);
+                Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, human.Handle, 0, true);
+                Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, human.Handle, 46, true);
+                human.Weapons.Give(i % 2 == 0 ? WeaponHash.CarbineRifle : WeaponHash.AssaultRifle, 999, true, true);
 
-                    if (i < 2)
-                    {
-                        // Редкие инопланетяне с лазерным оружием
-                        alien.Weapons.Give(WeaponHash.Railgun, 999, true, true);
-                    }
-                    else
-                    {
-                        // Большинство дерутся голыми кулаками
-                        alien.Weapons.RemoveAll();
-                        alien.Weapons.Give(WeaponHash.Unarmed, 1, true, true);
-                    }
-
-                    spaceAliens.Add(alien);
-                }
+                spaceHumans.Add(human);
             }
-            alienModel.MarkAsNoLongerNeeded();
         }
 
-        // Переносим игрока (вместе с машиной/самолётом, если он внутри) в точку обзора всех 3 планет
+        // Переносим игрока в глубокий космос над океаном (город полностью скрыт)
         Entity target = playerPed.IsInVehicle() ? (Entity)playerPed.CurrentVehicle : (Entity)playerPed;
         target.Position = spaceSpawnPos;
         target.Velocity = Vector3.Zero;
 
         GTA.UI.Screen.FadeIn(700);
-        ShowHint("ВЫ В КОСМОСЕ!\nСлева — ЛУНА (Инопланетяне) | Справа — МАРС (Пустая)\nСзади — ЗЕМЛЯ (коснитесь её, чтобы вернуться)", 10000);
+        ShowHint("ВЫ В ОТКРЫТОМ КОСМОСЕ!\nСлева — ЛУНА (Люди) | Справа — МАРС (Пустая)\nСзади — ЗЕМЛЯ (коснитесь для возврата)", 10000);
     }
 
-    private void BuildPlanetPlatform(Vector3 center)
+    private void BuildPlanetSurface(Vector3 center, string rockModelName)
     {
-        // Используем большую ровную платформу из GTA V, чтобы на планету можно было садиться и ходить
+        // Основная ровная поверхность для ходьбы и посадки
         Model platModel = new Model("stt_prop_stunt_landing_zone_01");
         platModel.Request(1500);
-        if (!platModel.IsLoaded)
-        {
-            platModel = new Model("prop_rock_4_big");
-            platModel.Request(1500);
-        }
-
         if (platModel.IsLoaded)
         {
             Prop p = World.CreateProp(platModel, center - new Vector3(0f, 0f, 1.0f), false, false);
@@ -1485,6 +1599,25 @@ public class SasnyTrainer : Script
             }
             platModel.MarkAsNoLongerNeeded();
         }
+
+        // Каменистый рельеф вокруг поверхности, чтобы выглядело как настоящая планета
+        Model rockModel = new Model(rockModelName);
+        rockModel.Request(1500);
+        if (rockModel.IsLoaded)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                float angle = (float)(i * (Math.PI * 2.0 / 6.0));
+                Vector3 rPos = center + new Vector3((float)Math.Cos(angle) * 22f, (float)Math.Sin(angle) * 22f, -3.5f);
+                Prop rock = World.CreateProp(rockModel, rPos, false, false);
+                if (rock != null)
+                {
+                    rock.IsPositionFrozen = true;
+                    spaceProps.Add(rock);
+                }
+            }
+            rockModel.MarkAsNoLongerNeeded();
+        }
     }
 
     private void ExitSpaceToEarth()
@@ -1494,9 +1627,12 @@ public class SasnyTrainer : Script
 
         CleanupSpace();
         inSpace = false;
-        aliensAlerted = false;
+        spaceHumansHostile = false;
 
+        // Возвращаем обычную гравитацию, свет города и дневную погоду
         Function.Call(Hash.SET_GRAVITY_LEVEL, 0);
+        Function.Call(Hash.SET_ARTIFICIAL_LIGHTS_STATE, false);
+        Function.Call(Hash.CLEAR_TIMECYCLE_MODIFIER);
         Function.Call(Hash.SET_CLOCK_TIME, 12, 0, 0);
         Function.Call(Hash.SET_WEATHER_TYPE_NOW_PERSIST, "EXTRASUNNY");
 
@@ -1520,11 +1656,11 @@ public class SasnyTrainer : Script
         }
         spaceProps.Clear();
 
-        foreach (Ped a in spaceAliens)
+        foreach (Ped h in spaceHumans)
         {
-            if (a != null && a.Exists()) a.Delete();
+            if (h != null && h.Exists()) h.Delete();
         }
-        spaceAliens.Clear();
+        spaceHumans.Clear();
     }
 
     private void DrawMenu()
