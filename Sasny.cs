@@ -786,17 +786,23 @@ public class SasnyTrainer : Script
 
         if (npc == null) return;
 
-        npc.MaxHealth = 300;
-        npc.Health = 300;
-        Function.Call(Hash.SET_PED_COMBAT_ABILITY, npc.Handle, 2);
-        Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, npc.Handle, 0, false); // Никогда не убегают!
-        Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 46, true); // Всегда дерутся
-        Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 5, true);  // Дерутся кулаками против вооружённых
-        Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 0, false); // Не прячутся в укрытия
-
         if (isAlly)
         {
+            // В 3 раза больше HP (600 вместо 200) + броня
+            npc.MaxHealth = 600;
+            npc.Health = 600;
+            npc.Armor = 100;
             npc.RelationshipGroup = allyRelGroup;
+
+            // Профессиональный ИИ: уклонение, манёвры и прикрытие при стрельбе
+            Function.Call(Hash.SET_PED_COMBAT_ABILITY, npc.Handle, 2);
+            Function.Call(Hash.SET_PED_COMBAT_MOVEMENT, npc.Handle, 2);
+            Function.Call(Hash.SET_PED_COMBAT_RANGE, npc.Handle, 2);
+            Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, npc.Handle, 0, false);
+            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 0, true);  // Умеют уклоняться и занимать укрытия
+            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 46, true); // Всегда дерутся
+            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 5, true);  // Дерутся кулаками против вооружённых
+
             if (!selectedCrowdIsAnimal)
             {
                 npc.Weapons.Give(WeaponHash.Pistol, 999, false, true);
@@ -804,11 +810,24 @@ public class SasnyTrainer : Script
             }
 
             allies.Add(npc);
-            ShowHint("Союзник заспавнен: " + selectedCrowdName + " (" + allies.Count + "/" + MaxCrowdPerSide + ")", 3000);
+            ShowHint("Союзник заспавнен (600 HP): " + selectedCrowdName + " (" + allies.Count + "/" + MaxCrowdPerSide + ")", 3000);
         }
         else
         {
+            // В 2 раза больше HP (400 вместо 200)
+            npc.MaxHealth = 400;
+            npc.Health = 400;
             npc.RelationshipGroup = enemyRelGroup;
+
+            // Профессиональный ИИ: уклонение, манёвры, никогда не убегают
+            Function.Call(Hash.SET_PED_COMBAT_ABILITY, npc.Handle, 2);
+            Function.Call(Hash.SET_PED_COMBAT_MOVEMENT, npc.Handle, 2);
+            Function.Call(Hash.SET_PED_COMBAT_RANGE, npc.Handle, 2);
+            Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, npc.Handle, 0, false);
+            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 0, true);
+            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 46, true);
+            Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, npc.Handle, 5, true);
+
             if (!selectedCrowdIsAnimal)
             {
                 npc.Weapons.RemoveAll();
@@ -818,7 +837,7 @@ public class SasnyTrainer : Script
             Function.Call(Hash.TASK_COMBAT_PED, npc.Handle, playerPed.Handle, 0, 16);
 
             enemies.Add(npc);
-            ShowHint("Враг заспавнен: " + selectedCrowdName + " (" + enemies.Count + "/" + MaxCrowdPerSide + ")", 3000);
+            ShowHint("Враг заспавнен (400 HP): " + selectedCrowdName + " (" + enemies.Count + "/" + MaxCrowdPerSide + ")", 3000);
         }
     }
 
@@ -1150,12 +1169,39 @@ public class SasnyTrainer : Script
         }
     }
 
+    private int lastCrowdAiTick = 0;
+
     private void UpdateCrowdFeatures()
     {
         Ped playerPed = Game.Player.Character;
         Vector3 playerPos = playerPed.Position;
+        bool runAiScan = (Game.GameTime - lastCrowdAiTick > 800);
+        if (runAiScan) lastCrowdAiTick = Game.GameTime;
 
-        // Обновляем союзников: освобождаем память от мёртвых, не мешаем им драться, догоняют x10 только если игрок реально далеко (>45м)
+        // Ищем обидчика, который ударил/стрелял в игрока
+        Ped attacker = null;
+        if (runAiScan && allies.Count > 0)
+        {
+            Ped[] nearby = World.GetNearbyPeds(playerPed, 45f);
+            foreach (Ped p in nearby)
+            {
+                if (p == null || !p.Exists() || p.IsDead || p == playerPed) continue;
+                if (allies.Contains(p)) continue;
+
+                if (Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, playerPed.Handle, p.Handle, true) ||
+                    (p.IsInCombat && p.CombatTarget == playerPed))
+                {
+                    attacker = p;
+                    break;
+                }
+            }
+            if (attacker != null)
+            {
+                Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, playerPed.Handle);
+            }
+        }
+
+        // Обновляем союзников: свободное движение, защита игрока, уклонения, x10 догон (>45м)
         for (int i = allies.Count - 1; i >= 0; i--)
         {
             Ped ally = allies[i];
@@ -1172,7 +1218,14 @@ public class SasnyTrainer : Script
                 continue;
             }
 
-            // Если союзник сейчас дерётся — вообще не притягиваем и не мешаем ему!
+            // Если кто-то напал на игрока — союзники сразу кидаются на обидчика!
+            if (attacker != null && !ally.IsInCombat)
+            {
+                Function.Call(Hash.TASK_COMBAT_PED, ally.Handle, attacker.Handle, 0, 16);
+                continue;
+            }
+
+            // Если союзник сейчас дерётся — не мешаем ему маневрировать и уклоняться
             if (ally.IsInCombat)
             {
                 Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
@@ -1192,17 +1245,22 @@ public class SasnyTrainer : Script
                     ally.Velocity = new Vector3(dir.X * 26.0f, dir.Y * 26.0f, curVel.Z);
                 }
             }
-            else if (dist > 14f && !ally.IsInVehicle())
+            else if (dist > 16f && !ally.IsInVehicle())
             {
                 Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
-                if (!ally.IsRunning && !ally.IsWalking)
+                if (runAiScan && !ally.IsRunning && !ally.IsWalking)
                 {
-                    Function.Call(Hash.TASK_GO_TO_ENTITY, ally.Handle, playerPed.Handle, -1, 6.0f, 2.5f, 1073741824, 0);
+                    Function.Call(Hash.TASK_GO_TO_ENTITY, ally.Handle, playerPed.Handle, -1, 7.0f, 2.5f, 1073741824, 0);
                 }
             }
-            else
+            else if (runAiScan && !ally.IsInVehicle() && !ally.IsWalking && !ally.IsRunning)
             {
+                // Свободно ходят/патрулируют вокруг игрока, а не стоят кучкой как овощи
                 Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
+                float rx = (float)(crowdRng.NextDouble() * 16.0 - 8.0);
+                float ry = (float)(crowdRng.NextDouble() * 16.0 - 8.0);
+                Vector3 roamTarget = playerPos + new Vector3(rx, ry, 0f);
+                Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, ally.Handle, roamTarget.X, roamTarget.Y, roamTarget.Z, 1.1f, 5000, 0f, 1.0f);
             }
         }
 
