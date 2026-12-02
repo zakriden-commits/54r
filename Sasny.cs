@@ -45,6 +45,7 @@ public class SasnyTrainer : Script
     // --- Функции: Машины ---
     private bool carFly = false;
     private bool carGodMode = false;
+    private bool carTurbo = false;
     private bool rainbowCar = false;
     private float rainbowHue = 0f;
 
@@ -76,6 +77,18 @@ public class SasnyTrainer : Script
     // --- Разное (Погода и Хаос) ---
     private bool chaosMode = false;
     private int lastChaosTick = 0;
+
+    // --- Космос (Луна, Марс, Земля) ---
+    private bool spaceMode = false;
+    private bool inSpace = false;
+    private Vector3 savedEarthPos = new Vector3(-75f, -818f, 326f);
+    private readonly List<Prop> spaceProps = new List<Prop>();
+    private readonly List<Ped> spaceAliens = new List<Ped>();
+    private readonly Vector3 spaceSpawnPos = new Vector3(0f, 0f, 2605f);
+    private readonly Vector3 earthPlanetPos = new Vector3(0f, -135f, 2555f);
+    private readonly Vector3 moonPlanetPos = new Vector3(-115f, 115f, 2600f);
+    private readonly Vector3 marsPlanetPos = new Vector3(115f, 115f, 2605f);
+    private bool aliensAlerted = false;
 
     // --- Список машин для спавна (GTA V Legacy) ---
     private readonly List<Tuple<string, string>> vehicleList = new List<Tuple<string, string>>
@@ -373,6 +386,15 @@ public class SasnyTrainer : Script
                 }
             }));
 
+            items.Add(new MenuItem("Турбо / Нитро (Shift)", () => carTurbo, () =>
+            {
+                carTurbo = !carTurbo;
+                if (carTurbo)
+                {
+                    ShowHint("Турбо / Нитро включено!\nЗажмите [SHIFT] в машине для ускорения.\nОтпустите — чтобы выключить нитро.", 10000);
+                }
+            }));
+
             items.Add(new MenuItem("Машина не ломается", () => carGodMode, () =>
             {
                 carGodMode = !carGodMode;
@@ -557,6 +579,31 @@ public class SasnyTrainer : Script
                     SetWeather("EXTRASUNNY", "Ясно");
                     ShowHint("Хаос Мод выключен. Спокойная погода возвращена.", 4000);
                 }
+            }));
+
+            items.Add(new MenuItem("Космос (Взлёт > 1500м)", () => spaceMode, () =>
+            {
+                spaceMode = !spaceMode;
+                if (spaceMode)
+                {
+                    ShowHint("Режим Космоса включён!\nВзлетите выше 1500м (на самолёте/авто/полёте)\n— и вы плавно попадёте в космос!", 10000);
+                }
+                else if (inSpace)
+                {
+                    ExitSpaceToEarth();
+                }
+            }));
+
+            items.Add(new MenuItem("Телепорт сразу в Космос", () =>
+            {
+                spaceMode = true;
+                if (!inSpace) EnterSpace();
+            }));
+
+            items.Add(new MenuItem("Вернуться на Землю", () =>
+            {
+                if (inSpace) ExitSpaceToEarth();
+                else ShowHint("Вы уже на Земле!", 3000);
             }));
         }
         else if (currentMenu == 15) // Погода
@@ -941,7 +988,7 @@ public class SasnyTrainer : Script
                 return;
 
             scriptReady = true;
-            ShowHint("SASNY V1.2 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
+            ShowHint("SASNY V1.3 загружен!\nНажмите [F9], чтобы открыть меню.", 7000);
         }
 
         if (pendingAction != null)
@@ -1067,6 +1114,19 @@ public class SasnyTrainer : Script
                 Vector3 vel = veh.Velocity;
                 float targetZ = Math.Min(vel.Z + 1.2f, 22.0f);
                 veh.Velocity = new Vector3(vel.X, vel.Y, targetZ);
+            }
+        }
+
+        if (carTurbo)
+        {
+            if (Game.IsKeyPressed(Keys.ShiftKey) || Game.IsKeyPressed(Keys.LShiftKey))
+            {
+                Vector3 vel = veh.Velocity;
+                if (vel.Length() < 95f)
+                {
+                    veh.Velocity = vel + veh.ForwardVector * 1.45f;
+                }
+                Function.Call(Hash.ANIMPOSTFX_PLAY, "RaceTurbo", 0, false);
             }
         }
 
@@ -1202,6 +1262,211 @@ public class SasnyTrainer : Script
                 }
             }
         }
+        UpdateSpaceFeatures();
+    }
+
+    private void UpdateSpaceFeatures()
+    {
+        if (!spaceMode) return;
+
+        Ped playerPed = Game.Player.Character;
+
+        // Автоматический плавный выход в космос при взлёте >= 1500м
+        if (!inSpace && playerPed.Position.Z >= 1500f)
+        {
+            EnterSpace();
+            return;
+        }
+
+        if (!inSpace) return;
+
+        // Держим тёмную космическую атмосферу и лунную гравитацию
+        Function.Call(Hash.SET_CLOCK_TIME, 0, 0, 0);
+        Function.Call(Hash.SET_GRAVITY_LEVEL, 2);
+
+        // Рисуем 3 планеты так, чтобы их было чётко видно издалека в космосе!
+        // Земля (сине-зелёная)
+        World.DrawMarker(MarkerType.DebugSphere, earthPlanetPos, Vector3.Zero, Vector3.Zero, new Vector3(36f, 36f, 36f), Color.FromArgb(190, 30, 140, 255));
+        World.DrawMarker(MarkerType.DebugSphere, earthPlanetPos, Vector3.Zero, Vector3.Zero, new Vector3(40f, 40f, 40f), Color.FromArgb(60, 80, 220, 255));
+
+        // Луна (серо-белая, с инопланетянами)
+        World.DrawMarker(MarkerType.DebugSphere, moonPlanetPos - new Vector3(0f, 0f, 16f), Vector3.Zero, Vector3.Zero, new Vector3(34f, 34f, 34f), Color.FromArgb(200, 210, 215, 225));
+        World.DrawMarker(MarkerType.DebugSphere, moonPlanetPos - new Vector3(0f, 0f, 16f), Vector3.Zero, Vector3.Zero, new Vector3(39f, 39f, 39f), Color.FromArgb(55, 255, 255, 255));
+
+        // Марс (красно-оранжевый, пустая планета)
+        World.DrawMarker(MarkerType.DebugSphere, marsPlanetPos - new Vector3(0f, 0f, 16f), Vector3.Zero, Vector3.Zero, new Vector3(34f, 34f, 34f), Color.FromArgb(200, 230, 75, 35));
+        World.DrawMarker(MarkerType.DebugSphere, marsPlanetPos - new Vector3(0f, 0f, 16f), Vector3.Zero, Vector3.Zero, new Vector3(39f, 39f, 39f), Color.FromArgb(55, 255, 110, 50));
+
+        // Если игрок подлетел и коснулся Земли — плавный возврат обратно в Лос-Сантос!
+        if (playerPed.Position.DistanceTo(earthPlanetPos) < 40f || playerPed.Position.Z < 2100f)
+        {
+            ExitSpaceToEarth();
+            return;
+        }
+
+        // Проверяем, заметили ли инопланетяне игрока на Луне
+        float distToMoon = playerPed.Position.DistanceTo(moonPlanetPos);
+        if (distToMoon < 55f)
+        {
+            if (!aliensAlerted)
+            {
+                aliensAlerted = true;
+                ShowHint("Вы на ЛУНЕ! Инопланетяне заметили вас и атакуют!", 6000);
+            }
+
+            for (int i = spaceAliens.Count - 1; i >= 0; i--)
+            {
+                Ped alien = spaceAliens[i];
+                if (alien == null || !alien.Exists())
+                {
+                    spaceAliens.RemoveAt(i);
+                    continue;
+                }
+                if (alien.IsDead)
+                {
+                    alien.MarkAsNoLongerNeeded();
+                    spaceAliens.RemoveAt(i);
+                    continue;
+                }
+                if (!alien.IsInCombat && !alien.IsRagdoll)
+                {
+                    Function.Call(Hash.TASK_COMBAT_PED, alien.Handle, playerPed.Handle, 0, 16);
+                }
+            }
+        }
+    }
+
+    private void EnterSpace()
+    {
+        Ped playerPed = Game.Player.Character;
+        savedEarthPos = new Vector3(playerPed.Position.X, playerPed.Position.Y, 350f);
+
+        // Плавное угасание экрана
+        GTA.UI.Screen.FadeOut(700);
+        Script.Wait(750);
+
+        CleanupSpace();
+        inSpace = true;
+        aliensAlerted = false;
+
+        // Тёмная космическая атмосфера и лунная гравитация
+        Function.Call(Hash.SET_CLOCK_TIME, 0, 0, 0);
+        Function.Call(Hash.CLEAR_OVERRIDE_WEATHER);
+        Function.Call(Hash.SET_WEATHER_TYPE_NOW_PERSIST, "CLEAR");
+        Function.Call(Hash.SET_GRAVITY_LEVEL, 2);
+
+        // Строим твёрдые площадки для Луны и Марса (чтобы можно было ходить и сажать авто)
+        BuildPlanetPlatform(moonPlanetPos);
+        BuildPlanetPlatform(marsPlanetPos);
+
+        // Спавним инопланетян на Луне (большинство с кулаками, 2 — с лазерным оружием!)
+        EnsureRelationshipGroups();
+        Model alienModel = new Model("s_m_m_movalien_01");
+        alienModel.Request(2000);
+        if (alienModel.IsLoaded)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = (float)(i * (Math.PI * 2.0 / 8.0));
+                Vector3 aPos = moonPlanetPos + new Vector3((float)Math.Cos(angle) * 14f, (float)Math.Sin(angle) * 14f, 1.5f);
+                Ped alien = World.CreatePed(alienModel, aPos);
+                if (alien != null)
+                {
+                    alien.MaxHealth = 250;
+                    alien.Health = 250;
+                    alien.RelationshipGroup = enemyRelGroup;
+                    Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, alien.Handle, 0, false);
+                    Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, alien.Handle, 46, true);
+                    Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, alien.Handle, 5, true);
+
+                    if (i < 2)
+                    {
+                        // Редкие инопланетяне с лазерным оружием
+                        alien.Weapons.Give(WeaponHash.Railgun, 999, true, true);
+                    }
+                    else
+                    {
+                        // Большинство дерутся голыми кулаками
+                        alien.Weapons.RemoveAll();
+                        alien.Weapons.Give(WeaponHash.Unarmed, 1, true, true);
+                    }
+
+                    spaceAliens.Add(alien);
+                }
+            }
+            alienModel.MarkAsNoLongerNeeded();
+        }
+
+        // Переносим игрока (вместе с машиной/самолётом, если он внутри) в точку обзора всех 3 планет
+        Entity target = playerPed.IsInVehicle() ? (Entity)playerPed.CurrentVehicle : (Entity)playerPed;
+        target.Position = spaceSpawnPos;
+        target.Velocity = Vector3.Zero;
+
+        GTA.UI.Screen.FadeIn(700);
+        ShowHint("ВЫ В КОСМОСЕ!\nСлева — ЛУНА (Инопланетяне) | Справа — МАРС (Пустая)\nСзади — ЗЕМЛЯ (коснитесь её, чтобы вернуться)", 10000);
+    }
+
+    private void BuildPlanetPlatform(Vector3 center)
+    {
+        // Используем большую ровную платформу из GTA V, чтобы на планету можно было садиться и ходить
+        Model platModel = new Model("stt_prop_stunt_landing_zone_01");
+        platModel.Request(1500);
+        if (!platModel.IsLoaded)
+        {
+            platModel = new Model("prop_rock_4_big");
+            platModel.Request(1500);
+        }
+
+        if (platModel.IsLoaded)
+        {
+            Prop p = World.CreateProp(platModel, center - new Vector3(0f, 0f, 1.0f), false, false);
+            if (p != null)
+            {
+                p.IsPositionFrozen = true;
+                spaceProps.Add(p);
+            }
+            platModel.MarkAsNoLongerNeeded();
+        }
+    }
+
+    private void ExitSpaceToEarth()
+    {
+        GTA.UI.Screen.FadeOut(700);
+        Script.Wait(750);
+
+        CleanupSpace();
+        inSpace = false;
+        aliensAlerted = false;
+
+        Function.Call(Hash.SET_GRAVITY_LEVEL, 0);
+        Function.Call(Hash.SET_CLOCK_TIME, 12, 0, 0);
+        Function.Call(Hash.SET_WEATHER_TYPE_NOW_PERSIST, "EXTRASUNNY");
+
+        Ped playerPed = Game.Player.Character;
+        float groundZ = World.GetGroundHeight(new Vector2(savedEarthPos.X, savedEarthPos.Y));
+        if (groundZ <= 0f) groundZ = 35f;
+
+        Entity target = playerPed.IsInVehicle() ? (Entity)playerPed.CurrentVehicle : (Entity)playerPed;
+        target.Position = new Vector3(savedEarthPos.X, savedEarthPos.Y, groundZ + 2.0f);
+        target.Velocity = Vector3.Zero;
+
+        GTA.UI.Screen.FadeIn(700);
+        ShowHint("Вы вернулись на Землю (Лос-Сантос)!", 5000);
+    }
+
+    private void CleanupSpace()
+    {
+        foreach (Prop p in spaceProps)
+        {
+            if (p != null && p.Exists()) p.Delete();
+        }
+        spaceProps.Clear();
+
+        foreach (Ped a in spaceAliens)
+        {
+            if (a != null && a.Exists()) a.Delete();
+        }
+        spaceAliens.Clear();
     }
 
     private void DrawMenu()
@@ -1234,7 +1499,7 @@ public class SasnyTrainer : Script
 
         Color glowTextColor = Color.FromArgb((int)(90 + pulse * 100), 0, 235, 255);
         new TextElement(
-            "SASNY V1.2",
+            "SASNY V1.3",
             new PointF(x + width / 2f + 2f, y + 8f),
             0.78f,
             glowTextColor,
@@ -1244,7 +1509,7 @@ public class SasnyTrainer : Script
 
         Color mainTitleColor = Color.FromArgb(255, (int)(180 + pulse * 75), 255, 255);
         new TextElement(
-            "SASNY V1.2",
+            "SASNY V1.3",
             new PointF(x + width / 2f, y + 6f),
             0.78f,
             mainTitleColor,
