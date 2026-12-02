@@ -1132,8 +1132,8 @@ public class SasnyTrainer : Script
 
     private void EnableHulkMode()
     {
-        // Самый мускулистый скин в стандартной GTA V
-        Model hulkModel = new Model("a_m_y_musclbeac_01");
+        // Используем u_m_y_imporage (заменён на 3D-модель Халка в componentpeds_u_m_y.rpf)
+        Model hulkModel = new Model("u_m_y_imporage");
         hulkModel.Request(2000);
         if (hulkModel.IsLoaded)
         {
