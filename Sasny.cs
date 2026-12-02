@@ -78,16 +78,17 @@ public class SasnyTrainer : Script
     private bool chaosMode = false;
     private int lastChaosTick = 0;
 
-    // --- Космос (Луна, Марс, Земля — далеко над океаном, чтобы город не был виден) ---
+    // --- Космос (Луна, Марс, Земля — безопасная высота 1800м далеко над океаном) ---
     private bool spaceMode = false;
     private bool inSpace = false;
+    private int spaceEnterTime = 0;
     private Vector3 savedEarthPos = new Vector3(-75f, -818f, 326f);
     private readonly List<Prop> spaceProps = new List<Prop>();
     private readonly List<Ped> spaceHumans = new List<Ped>();
-    private readonly Vector3 spaceSpawnPos = new Vector3(4800f, 4800f, 2810f);
-    private readonly Vector3 earthPlanetPos = new Vector3(4800f, 4660f, 2760f);
-    private readonly Vector3 moonPlanetPos = new Vector3(4690f, 4910f, 2800f);
-    private readonly Vector3 marsPlanetPos = new Vector3(4910f, 4910f, 2805f);
+    private readonly Vector3 spaceSpawnPos = new Vector3(4800f, 4800f, 1805f);
+    private readonly Vector3 earthPlanetPos = new Vector3(4800f, 4660f, 1770f);
+    private readonly Vector3 moonPlanetPos = new Vector3(4690f, 4910f, 1800f);
+    private readonly Vector3 marsPlanetPos = new Vector3(4910f, 4910f, 1805f);
     private bool spaceHumansHostile = false;
 
     // --- Список машин для спавна (GTA V Legacy) ---
@@ -805,7 +806,8 @@ public class SasnyTrainer : Script
 
             if (!selectedCrowdIsAnimal)
             {
-                npc.Weapons.Give(WeaponHash.Pistol, 999, false, true);
+                // По умолчанию без оружия — только кулаки! Пистолет достают ТОЛЬКО против огнестрела или машин
+                npc.Weapons.RemoveAll();
                 npc.Weapons.Give(WeaponHash.Unarmed, 1, true, true);
             }
 
@@ -1182,27 +1184,53 @@ public class SasnyTrainer : Script
                w == WeaponHash.Flashlight;
     }
 
+    private int lastVehScanTick = 0;
+
+    private VehicleSeat GetFreePassengerSeat(Vehicle veh)
+    {
+        VehicleSeat[] seats = new VehicleSeat[]
+        {
+            VehicleSeat.Passenger,
+            VehicleSeat.LeftRear,
+            VehicleSeat.RightRear,
+            VehicleSeat.ExtraSeat1,
+            VehicleSeat.ExtraSeat2
+        };
+        foreach (VehicleSeat s in seats)
+        {
+            if (veh.IsSeatFree(s)) return s;
+        }
+        return VehicleSeat.None;
+    }
+
     private void UpdateCrowdFeatures()
     {
         Ped playerPed = Game.Player.Character;
         Vector3 playerPos = playerPed.Position;
-        bool runAiScan = (Game.GameTime - lastCrowdAiTick > 600);
+        bool runFastScan = (Game.GameTime - lastVehScanTick > 150);
+        if (runFastScan) lastVehScanTick = Game.GameTime;
+
+        bool runAiScan = (Game.GameTime - lastCrowdAiTick > 900);
         if (runAiScan) lastCrowdAiTick = Game.GameTime;
 
         Ped attackerPed = null;
         bool attackerUsesGun = false;
         Vehicle offendingVeh = null;
 
-        if (runAiScan && allies.Count > 0)
+        // 1. Быстрая проверка столкновений с транспортом (работает даже с Бессмертием!)
+        if (runFastScan && allies.Count > 0)
         {
-            // 1. Проверяем урон от транспорта (по игроку ИЛИ по любому союзнику)
-            Vehicle[] nearbyVehs = World.GetNearbyVehicles(playerPed, 45f);
+            Vehicle[] nearbyVehs = World.GetNearbyVehicles(playerPed, 40f);
             foreach (Vehicle v in nearbyVehs)
             {
                 if (v == null || !v.Exists()) continue;
                 if (playerPed.IsInVehicle() && playerPed.CurrentVehicle == v) continue;
+                if (v.Driver != null && allies.Contains(v.Driver)) continue;
 
-                bool hitSomeone = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, playerPed.Handle, v.Handle, true);
+                bool hitSomeone =
+                    Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, playerPed.Handle, v.Handle, true) ||
+                    (!playerPed.IsInVehicle() && v.Speed > 2.0f && Function.Call<bool>(Hash.IS_ENTITY_TOUCHING_ENTITY, playerPed.Handle, v.Handle));
+
                 if (hitSomeone)
                 {
                     Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, playerPed.Handle);
@@ -1211,8 +1239,9 @@ public class SasnyTrainer : Script
                 {
                     foreach (Ped a in allies)
                     {
-                        if (a != null && a.Exists() && !a.IsDead &&
-                            Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, a.Handle, v.Handle, true))
+                        if (a != null && a.Exists() && !a.IsDead && !a.IsInVehicle() &&
+                            (Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, a.Handle, v.Handle, true) ||
+                             (v.Speed > 2.0f && Function.Call<bool>(Hash.IS_ENTITY_TOUCHING_ENTITY, a.Handle, v.Handle))))
                         {
                             Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, a.Handle);
                             hitSomeone = true;
@@ -1227,51 +1256,49 @@ public class SasnyTrainer : Script
                     break;
                 }
             }
+        }
 
-            // 2. Проверяем урон от NPC (по игроку ИЛИ по любому союзнику) + определяем тип оружия
-            if (offendingVeh == null)
+        // 2. Проверяем урон от NPC (по игроку ИЛИ по любому союзнику) + строго определяем кулак vs огнестрел
+        if (runAiScan && allies.Count > 0 && offendingVeh == null)
+        {
+            Ped[] nearbyPeds = World.GetNearbyPeds(playerPed, 45f);
+            foreach (Ped p in nearbyPeds)
             {
-                Ped[] nearbyPeds = World.GetNearbyPeds(playerPed, 45f);
-                foreach (Ped p in nearbyPeds)
-                {
-                    if (p == null || !p.Exists() || p.IsDead || p == playerPed) continue;
-                    if (allies.Contains(p)) continue;
+                if (p == null || !p.Exists() || p.IsDead || p == playerPed) continue;
+                if (allies.Contains(p)) continue;
 
-                    bool attackedGroup = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, playerPed.Handle, p.Handle, true);
-                    if (attackedGroup)
+                bool attackedGroup = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, playerPed.Handle, p.Handle, true);
+                if (attackedGroup)
+                {
+                    Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, playerPed.Handle);
+                }
+                else
+                {
+                    foreach (Ped a in allies)
                     {
-                        Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, playerPed.Handle);
-                    }
-                    else
-                    {
-                        foreach (Ped a in allies)
+                        if (a != null && a.Exists() && !a.IsDead &&
+                            Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, a.Handle, p.Handle, true))
                         {
-                            if (a != null && a.Exists() && !a.IsDead &&
-                                Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, a.Handle, p.Handle, true))
-                            {
-                                Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, a.Handle);
-                                attackedGroup = true;
-                                break;
-                            }
+                            Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, a.Handle);
+                            attackedGroup = true;
+                            break;
                         }
                     }
+                }
 
-                    if (!attackedGroup && p.IsInCombat && (p.CombatTarget == playerPed || allies.Contains(p.CombatTarget)))
-                    {
-                        attackedGroup = true;
-                    }
-
-                    if (attackedGroup)
-                    {
-                        attackerPed = p;
-                        attackerUsesGun = !IsMeleeOrUnarmed(p);
-                        break;
-                    }
+                if (attackedGroup)
+                {
+                    attackerPed = p;
+                    attackerUsesGun = !IsMeleeOrUnarmed(p);
+                    break;
                 }
             }
         }
 
-        // Обновляем союзников: защита от авто, ответ по типу оружия (кулаки vs огнестрел), патруль, x10 догон (>45м)
+        bool playerInCar = playerPed.IsInVehicle();
+        Vehicle playerVeh = playerInCar ? playerPed.CurrentVehicle : null;
+
+        // Обновляем союзников
         for (int i = allies.Count - 1; i >= 0; i--)
         {
             Ped ally = allies[i];
@@ -1288,7 +1315,7 @@ public class SasnyTrainer : Script
                 continue;
             }
 
-            // Реакция на транспорт, сбивший игрока или союзника: открываем огонь по машине!
+            // А) Реакция на транспорт, сбивший игрока или союзника -> огонь по машине!
             if (offendingVeh != null)
             {
                 if (ally.IsHuman)
@@ -1308,7 +1335,7 @@ public class SasnyTrainer : Script
                 continue;
             }
 
-            // Реакция на обидчика с учётом типа урона (ближний бой -> кулаки, огнестрел -> оружие)
+            // Б) Реакция на обидчика: СТРОГО кулак на кулак, огнестрел на огнестрел!
             if (attackerPed != null)
             {
                 if (ally.IsHuman)
@@ -1320,7 +1347,8 @@ public class SasnyTrainer : Script
                     }
                     else
                     {
-                        ally.Weapons.Select(WeaponHash.Unarmed);
+                        ally.Weapons.RemoveAll();
+                        ally.Weapons.Give(WeaponHash.Unarmed, 1, true, true);
                     }
                 }
 
@@ -1331,15 +1359,116 @@ public class SasnyTrainer : Script
                 continue;
             }
 
-            // Если союзник сейчас дерётся — не мешаем ему маневрировать и уклоняться
+            // В) Если союзник уже в бою — следим, чтобы против безоружного он не доставал пистолет
             if (ally.IsInCombat)
             {
+                if (ally.IsHuman && ally.CombatTarget != null && ally.CombatTarget.Exists() && IsMeleeOrUnarmed(ally.CombatTarget))
+                {
+                    if (!IsMeleeOrUnarmed(ally))
+                    {
+                        ally.Weapons.RemoveAll();
+                        ally.Weapons.Give(WeaponHash.Unarmed, 1, true, true);
+                    }
+                }
                 Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
                 continue;
             }
 
+            // Вне боя убираем пистолет, чтобы случайно не стреляли по кулачным врагам
+            if (runAiScan && ally.IsHuman && !IsMeleeOrUnarmed(ally))
+            {
+                ally.Weapons.RemoveAll();
+                ally.Weapons.Give(WeaponHash.Unarmed, 1, true, true);
+            }
+
+            // Г) Если игрок сел в машину — союзники садятся с ним или берут соседнюю машину и едут следом!
+            if (playerInCar && playerVeh != null && playerVeh.Exists())
+            {
+                float distToCar = ally.Position.DistanceTo(playerPos);
+
+                if (ally.IsInVehicle())
+                {
+                    if (ally.CurrentVehicle != playerVeh)
+                    {
+                        // Союзник в своей машине сопровождения — если сильно отстал/застрял (>90м), телепортируем аккуратно позади игрока
+                        if (distToCar > 90f)
+                        {
+                            Vector3 behind = playerVeh.Position - playerVeh.ForwardVector * 12f;
+                            ally.CurrentVehicle.Position = behind;
+                            ally.CurrentVehicle.Heading = playerVeh.Heading;
+                            ally.CurrentVehicle.Velocity = playerVeh.Velocity * 0.6f;
+                        }
+                        else if (runAiScan)
+                        {
+                            Function.Call(Hash.TASK_VEHICLE_ESCORT, ally.Handle, ally.CurrentVehicle.Handle, playerVeh.Handle, -1, 45.0f, 786468, 10.0f, 15, 25.0f);
+                        }
+                    }
+                    continue;
+                }
+
+                // Союзник пешком, а игрок в машине
+                VehicleSeat freeSeat = GetFreePassengerSeat(playerVeh);
+                if (freeSeat != VehicleSeat.None)
+                {
+                    if (distToCar > 25f)
+                    {
+                        // Игрок уже поехал — сажаем союзника на свободное место
+                        ally.SetIntoVehicle(playerVeh, freeSeat);
+                    }
+                    else if (runAiScan)
+                    {
+                        Function.Call(Hash.TASK_ENTER_VEHICLE, ally.Handle, playerVeh.Handle, 10000, (int)freeSeat, 2.5f, 1, 0);
+                    }
+                }
+                else
+                {
+                    // В машине игрока нет мест — берём ближайшую свободную машину и едем следом!
+                    if (runAiScan)
+                    {
+                        Vehicle escortVeh = null;
+                        Vehicle[] nearCars = World.GetNearbyVehicles(ally, 35f);
+                        foreach (Vehicle c in nearCars)
+                        {
+                            if (c != null && c.Exists() && c != playerVeh && c.IsSeatFree(VehicleSeat.Driver))
+                            {
+                                escortVeh = c;
+                                break;
+                            }
+                        }
+
+                        if (escortVeh != null)
+                        {
+                            if (distToCar > 35f)
+                            {
+                                ally.SetIntoVehicle(escortVeh, VehicleSeat.Driver);
+                            }
+                            else
+                            {
+                                Function.Call(Hash.TASK_ENTER_VEHICLE, ally.Handle, escortVeh.Handle, 10000, (int)VehicleSeat.Driver, 2.5f, 1, 0);
+                            }
+                        }
+                        else if (distToCar > 55f)
+                        {
+                            // Если рядом машин нет и союзник отстал — телепортируем поближе к игроку
+                            ally.Position = playerPos - playerVeh.ForwardVector * 8f;
+                        }
+                    }
+                }
+                continue;
+            }
+            else
+            {
+                // Игрок вышел из машины — союзники тоже выходят
+                if (ally.IsInVehicle() && runAiScan)
+                {
+                    Function.Call(Hash.TASK_LEAVE_VEHICLE, ally.Handle, ally.CurrentVehicle.Handle, 0);
+                    continue;
+                }
+            }
+
+            // Д) Живое, свободное поведение пешком (до 40м от игрока: круг защиты, прогулка, иногда шутливый толчок/поездка)
             float dist = ally.Position.DistanceTo(playerPos);
-            if (dist > 45f && !ally.IsInVehicle())
+            if (dist > 48f)
             {
                 Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 10.0f);
                 Vector3 dir = playerPos - ally.Position;
@@ -1351,21 +1480,38 @@ public class SasnyTrainer : Script
                     ally.Velocity = new Vector3(dir.X * 26.0f, dir.Y * 26.0f, curVel.Z);
                 }
             }
-            else if (dist > 16f && !ally.IsInVehicle())
+            else if (runAiScan && !ally.IsWalking && !ally.IsRunning)
             {
                 Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
-                if (runAiScan && !ally.IsRunning && !ally.IsWalking)
+                int mood = crowdRng.Next(0, 100);
+                if (mood < 35)
                 {
-                    Function.Call(Hash.TASK_GO_TO_ENTITY, ally.Handle, playerPed.Handle, -1, 7.0f, 2.5f, 1073741824, 0);
+                    // Встают защитным кругом вокруг игрока (радиус ~6-9м)
+                    double angle = (i * (Math.PI * 2.0 / Math.Max(1, allies.Count))) + (crowdRng.NextDouble() * 0.4);
+                    Vector3 guardPos = playerPos + new Vector3((float)Math.Cos(angle) * 7.5f, (float)Math.Sin(angle) * 7.5f, 0f);
+                    Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, ally.Handle, guardPos.X, guardPos.Y, guardPos.Z, 1.4f, 6000, 0f, 1.0f);
                 }
-            }
-            else if (runAiScan && !ally.IsInVehicle() && !ally.IsWalking && !ally.IsRunning)
-            {
-                Function.Call(Hash.SET_PED_MOVE_RATE_OVERRIDE, ally.Handle, 1.0f);
-                float rx = (float)(crowdRng.NextDouble() * 16.0 - 8.0);
-                float ry = (float)(crowdRng.NextDouble() * 16.0 - 8.0);
-                Vector3 roamTarget = playerPos + new Vector3(rx, ry, 0f);
-                Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, ally.Handle, roamTarget.X, roamTarget.Y, roamTarget.Z, 1.1f, 5000, 0f, 1.0f);
+                else if (mood < 88)
+                {
+                    // Свободно гуляют в радиусе до 35м от игрока
+                    float rx = (float)(crowdRng.NextDouble() * 64.0 - 32.0);
+                    float ry = (float)(crowdRng.NextDouble() * 64.0 - 32.0);
+                    Vector3 roamTarget = playerPos + new Vector3(rx, ry, 0f);
+                    Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, ally.Handle, roamTarget.X, roamTarget.Y, roamTarget.Z, 1.1f, 8000, 0f, 1.0f);
+                }
+                else
+                {
+                    // Редко — для живости могут в шутку толкнуть/ударить случайного прохожего рядом
+                    Ped[] passers = World.GetNearbyPeds(ally, 12f);
+                    foreach (Ped p in passers)
+                    {
+                        if (p != null && p.Exists() && !p.IsDead && p != playerPed && !allies.Contains(p) && !p.IsInVehicle())
+                        {
+                            Function.Call(Hash.TASK_COMBAT_PED, ally.Handle, p.Handle, 0, 16);
+                            break;
+                        }
+                    }
+                }
             }
         }
 
@@ -1464,8 +1610,9 @@ public class SasnyTrainer : Script
         // Аккуратный ориентир Земли (синее свечение вдалеке, без слепящих "светильников")
         World.DrawMarker(MarkerType.DebugSphere, earthPlanetPos, Vector3.Zero, Vector3.Zero, new Vector3(32f, 32f, 32f), Color.FromArgb(110, 20, 100, 220));
 
-        // Если игрок подлетел и коснулся Земли — плавный возврат обратно в Лос-Сантос!
-        if (playerPed.Position.DistanceTo(earthPlanetPos) < 38f || playerPed.Position.Z < 2200f)
+        // Если игрок подлетел и коснулся Земли (после 5 сек защиты после входа) — плавный возврат обратно в Лос-Сантос!
+        if (Game.GameTime - spaceEnterTime > 5000 &&
+            (playerPed.Position.DistanceTo(earthPlanetPos) < 35f || playerPed.Position.Z < 1200f))
         {
             ExitSpaceToEarth();
             return;
@@ -1532,6 +1679,7 @@ public class SasnyTrainer : Script
 
         CleanupSpace();
         inSpace = true;
+        spaceEnterTime = Game.GameTime;
         spaceHumansHostile = false;
 
         // Глубокий космос: ночь, отключены все фонари/огни города, тёмный фильтр неба
@@ -1542,7 +1690,8 @@ public class SasnyTrainer : Script
         Function.Call(Hash.SET_TIMECYCLE_MODIFIER, "MP_arena_theme_night");
         Function.Call(Hash.SET_GRAVITY_LEVEL, 3);
 
-        // Строим каменистые поверхности Луны и Марса (реальные породы/скалы без "светильников")
+        // Строим стартовую платформу под игроком + каменистые поверхности Луны и Марса
+        BuildPlanetSurface(spaceSpawnPos - new Vector3(0f, 0f, 2f), "prop_rock_4_c");
         BuildPlanetSurface(moonPlanetPos, "prop_rock_4_big");
         BuildPlanetSurface(marsPlanetPos, "prop_rock_4_c");
 
