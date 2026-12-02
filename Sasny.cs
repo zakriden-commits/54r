@@ -1194,6 +1194,9 @@ public class SasnyTrainer : Script
             {
                 hulkLastStepShake = Game.GameTime;
                 GameplayCamera.Shake(CameraShake.SmallExplosion, 0.25f);
+                // След / трещина на асфальте под ногами Халка при беге
+                Vector3 footPos = ped.Position - new Vector3(0f, 0f, 0.95f);
+                Function.Call(Hash.ADD_DECAL, 1010, footPos.X, footPos.Y, footPos.Z, 0f, 0f, -1f, 0f, 1f, 0f, 1.4f, 1.4f, 0.2f, 0.2f, 0.2f, 0.85f, 15.0f, false, false, true);
             }
         }
 
@@ -1212,11 +1215,14 @@ public class SasnyTrainer : Script
         }
         else if (hulkWasInAir)
         {
-            // Приземлился! Землетрясение + разброс всех машин и людей вокруг!
+            // Приземлился! Землетрясение + огромная трещина/воронка на асфальте + разброс всех машин и людей вокруг!
             hulkWasInAir = false;
             GameplayCamera.Shake(CameraShake.LargeExplosion, 1.25f);
 
             Vector3 landPos = ped.Position;
+            Vector3 groundPos = landPos - new Vector3(0f, 0f, 0.95f);
+            Function.Call(Hash.ADD_DECAL, 1010, groundPos.X, groundPos.Y, groundPos.Z, 0f, 0f, -1f, 0f, 1f, 0f, 5.5f, 5.5f, 0.15f, 0.15f, 0.15f, 1.0f, 30.0f, false, false, true);
+            Function.Call(Hash.ADD_EXPLOSION, landPos.X, landPos.Y, landPos.Z - 0.5f, 29, 0.0f, true, false, 1.0f);
             foreach (Ped p in World.GetNearbyPeds(ped, 18f))
             {
                 if (p == null || !p.Exists() || p == ped || allies.Contains(p)) continue;
