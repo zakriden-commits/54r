@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 using GTA;
 using GTA.Math;
@@ -180,6 +181,10 @@ public class SasnyTrainer : Script
         Tuple.Create("Курица", "a_c_hen"),
         Tuple.Create("Чайка", "a_c_seagull")
     };
+
+    // --- Скачанные пользовательские модели (из scripts\SasnyModels.txt) ---
+    private readonly List<Tuple<string, string>> customModels = new List<Tuple<string, string>>();
+    private readonly string customModelsFile = @"scripts\SasnyModels.txt";
 
     // --- Список всех основных пушек GTA V Legacy ---
     private readonly WeaponHash[] allWeapons = new WeaponHash[]
@@ -470,6 +475,11 @@ public class SasnyTrainer : Script
         {
             items.Add(new MenuItem("Скины: Люди  >", () => OpenSubMenu(7)));
             items.Add(new MenuItem("Скины: Животные  >", () => OpenSubMenu(8)));
+            items.Add(new MenuItem("Скачанные модели  >", () =>
+            {
+                LoadCustomModels();
+                OpenSubMenu(16);
+            }));
             items.Add(new MenuItem("Настройка скина (Волосы/Одежда)  >", () => OpenSubMenu(9)));
         }
         else if (currentMenu == 7) // Скины: Люди
@@ -639,6 +649,22 @@ public class SasnyTrainer : Script
             items.Add(new MenuItem("Пасмурно", () => SetWeather("OVERCAST", "Пасмурно")));
         }
 
+        else if (currentMenu == 16) // Скачанные модели
+        {
+            items.Add(new MenuItem("Обновить список (SasnyModels.txt)", () =>
+            {
+                LoadCustomModels();
+                ShowHint("Список обновлён! Найдено моделей: " + customModels.Count, 3000);
+            }));
+
+            foreach (var entry in customModels)
+            {
+                string name = entry.Item1;
+                string modelName = entry.Item2;
+                items.Add(new MenuItem(name, () => ChangePlayerSkin(modelName, name)));
+            }
+        }
+
         return items;
     }
 
@@ -661,6 +687,7 @@ public class SasnyTrainer : Script
             case 13: return "КАРТА";
             case 14: return "РАЗНОЕ";
             case 15: return "ПОГОДА";
+            case 16: return "СКАЧАННЫЕ МОДЕЛИ";
             default: return "ГЛАВНОЕ МЕНЮ";
         }
     }
@@ -678,7 +705,7 @@ public class SasnyTrainer : Script
         {
             OpenSubMenu(3);
         }
-        else if (currentMenu == 7 || currentMenu == 8 || currentMenu == 9)
+        else if (currentMenu == 7 || currentMenu == 8 || currentMenu == 9 || currentMenu == 16)
         {
             OpenSubMenu(6);
         }
@@ -706,6 +733,42 @@ public class SasnyTrainer : Script
         Function.Call(Hash.CLEAR_WEATHER_TYPE_PERSIST);
         Function.Call(Hash.SET_WEATHER_TYPE_NOW_PERSIST, weatherType);
         ShowHint("Погода: " + label, 3000);
+    }
+
+    private void LoadCustomModels()
+    {
+        customModels.Clear();
+        try
+        {
+            if (!File.Exists(customModelsFile))
+            {
+                string defaultContent =
+                    "# Сюда вписывай свои скачанные 3D-модели в формате: Название в меню = имя_модели\r\n" +
+                    "# Пример:\r\n" +
+                    "Халк (замена) = u_m_y_imporage\r\n" +
+                    "# Майкл Майерс = myers\r\n";
+                File.WriteAllText(customModelsFile, defaultContent);
+            }
+
+            string[] lines = File.ReadAllLines(customModelsFile);
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                if (string.IsNullOrEmpty(line) || line.StartsWith("#")) continue;
+
+                string[] parts = line.Split(new char[] { '=' }, 2);
+                if (parts.Length == 2)
+                {
+                    string displayName = parts[0].Trim();
+                    string modelName = parts[1].Trim();
+                    if (!string.IsNullOrEmpty(displayName) && !string.IsNullOrEmpty(modelName))
+                    {
+                        customModels.Add(Tuple.Create(displayName, modelName));
+                    }
+                }
+            }
+        }
+        catch { }
     }
 
     private void ChangePlayerSkin(string modelName, string displayName)
