@@ -38,14 +38,7 @@ public class SasnyTrainer : Script
     private bool slowMoEnabled = false;
     private bool slowMoActive = false;
     private bool wasJumping = false;
-
-    // --- Режим Халка (Hulk Mode) ---
-    private bool hulkMode = false;
-    private Vehicle hulkHeldCar = null;
-    private bool hulkWasInAir = false;
-    private bool hulkWasJumping = false;
-    private int hulkLastStepShake = 0;
-    private int hulkLastPunchTime = 0;
+    private int lastActionTime = 0;
 
     // --- Функции: Оружие ---
     private bool fireAmmo = false;
@@ -356,19 +349,6 @@ public class SasnyTrainer : Script
                 {
                     slowMoActive = false;
                     Game.TimeScale = 1.0f;
-                }
-            }));
-
-            items.Add(new MenuItem("Режим Халка (Hulk Mode)", () => hulkMode, () =>
-            {
-                hulkMode = !hulkMode;
-                if (hulkMode)
-                {
-                    EnableHulkMode();
-                }
-                else
-                {
-                    DisableHulkMode();
                 }
             }));
         }
@@ -1100,11 +1080,14 @@ public class SasnyTrainer : Script
         {
             Action act = pendingAction;
             pendingAction = null;
-            act();
+            if (Game.GameTime - lastActionTime > 300)
+            {
+                lastActionTime = Game.GameTime;
+                try { act(); } catch { }
+            }
         }
 
         UpdatePlayerFeatures();
-        UpdateHulkFeatures();
         UpdateWeaponFeatures();
         UpdateVehicleFeatures();
         UpdateCrowdFeatures();
@@ -1190,203 +1173,6 @@ public class SasnyTrainer : Script
             }
 
             ped.Heading = GameplayCamera.Rotation.Z;
-        }
-    }
-
-    private void EnableHulkMode()
-    {
-        // Используем u_m_y_imporage (заменён на 3D-модель Халка в componentpeds_u_m_y.rpf)
-        Model hulkModel = new Model("u_m_y_imporage");
-        hulkModel.Request(2000);
-        if (hulkModel.IsLoaded)
-        {
-            Game.Player.ChangeModel(hulkModel);
-            hulkModel.MarkAsNoLongerNeeded();
-        }
-
-        Ped ped = Game.Player.Character;
-        ped.IsInvincible = true;
-        ped.Weapons.Select(WeaponHash.Unarmed);
-        hulkHeldCar = null;
-        hulkWasInAir = false;
-        hulkWasJumping = false;
-
-        ShowHint("РЕЖИМ ХАЛКА ВКЛЮЧЁН!\n[ПКМ] у машины — поднять | [ЛКМ] — швырнуть или супер-удар\nБег и прыжок — с тряской земли и ударной волной!", 10000);
-    }
-
-    private void DisableHulkMode()
-    {
-        if (hulkHeldCar != null && hulkHeldCar.Exists())
-        {
-            hulkHeldCar.Detach();
-            hulkHeldCar.IsCollisionEnabled = true;
-            hulkHeldCar = null;
-        }
-
-        Ped ped = Game.Player.Character;
-        if (!godMode)
-        {
-            ped.IsInvincible = false;
-            Function.Call(Hash.SET_PLAYER_INVINCIBLE, Game.Player.Handle, false);
-        }
-        Function.Call(Hash.SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER, Game.Player.Handle, 1.0f);
-        ShowHint("Режим Халка выключен.", 3000);
-    }
-
-    private void UpdateHulkFeatures()
-    {
-        if (!hulkMode) return;
-
-        Ped ped = Game.Player.Character;
-        if (ped.IsInVehicle()) return;
-
-        // Бессмертие и супер-прыжок Халка
-        ped.IsInvincible = true;
-        Function.Call(Hash.SET_PLAYER_INVINCIBLE, Game.Player.Handle, true);
-        Function.Call(Hash.SET_SUPER_JUMP_THIS_FRAME, Game.Player.Handle);
-
-        // 1. Супер-бег Халка с тряской земли при каждом шаге
-        Function.Call(Hash.SET_RUN_SPRINT_MULTIPLIER_FOR_PLAYER, Game.Player.Handle, 1.49f);
-        if (ped.IsSprinting && !ped.IsInAir)
-        {
-            Vector3 fwd = ped.ForwardVector;
-            Vector3 vel = ped.Velocity;
-            ped.Velocity = new Vector3(fwd.X * 18.0f, fwd.Y * 18.0f, vel.Z);
-
-            if (Game.GameTime - hulkLastStepShake > 260)
-            {
-                hulkLastStepShake = Game.GameTime;
-                GameplayCamera.Shake(CameraShake.SmallExplosion, 0.25f);
-                // След / трещина на асфальте под ногами Халка при беге
-                Vector3 footPos = ped.Position - new Vector3(0f, 0f, 0.95f);
-                Function.Call(Hash.ADD_DECAL, 1010, footPos.X, footPos.Y, footPos.Z, 0f, 0f, -1f, 0f, 1f, 0f, 1.4f, 1.4f, 0.2f, 0.2f, 0.2f, 0.85f, 15.0f, false, false, true);
-            }
-        }
-
-        // 2. Супер-прыжок и ударное приземление (Hulk Smash!)
-        bool jumping = Function.Call<bool>(Hash.IS_PED_JUMPING, ped.Handle);
-        if (jumping && !hulkWasJumping)
-        {
-            Vector3 vel = ped.Velocity;
-            ped.Velocity = new Vector3(vel.X * 1.4f, vel.Y * 1.4f, vel.Z + 20.0f);
-        }
-        hulkWasJumping = jumping;
-
-        if (ped.IsInAir)
-        {
-            hulkWasInAir = true;
-        }
-        else if (hulkWasInAir)
-        {
-            // Приземлился! Землетрясение + огромная трещина/воронка на асфальте + разброс всех машин и людей вокруг!
-            hulkWasInAir = false;
-            GameplayCamera.Shake(CameraShake.LargeExplosion, 1.25f);
-
-            Vector3 landPos = ped.Position;
-            Vector3 groundPos = landPos - new Vector3(0f, 0f, 0.95f);
-            Function.Call(Hash.ADD_DECAL, 1010, groundPos.X, groundPos.Y, groundPos.Z, 0f, 0f, -1f, 0f, 1f, 0f, 5.5f, 5.5f, 0.15f, 0.15f, 0.15f, 1.0f, 30.0f, false, false, true);
-            Function.Call(Hash.ADD_EXPLOSION, landPos.X, landPos.Y, landPos.Z - 0.5f, 29, 0.0f, true, false, 1.0f);
-            foreach (Ped p in World.GetNearbyPeds(ped, 18f))
-            {
-                if (p == null || !p.Exists() || p == ped || allies.Contains(p)) continue;
-                Vector3 dir = p.Position - landPos;
-                dir.Z = 0f;
-                if (dir.Length() > 0.1f) dir.Normalize();
-                Function.Call(Hash.SET_PED_TO_RAGDOLL, p.Handle, 3000, 3000, 0, true, true, false);
-                p.Velocity = dir * 26.0f + Vector3.WorldUp * 12.0f;
-            }
-
-            foreach (Vehicle v in World.GetNearbyVehicles(ped, 18f))
-            {
-                if (v == null || !v.Exists() || v == hulkHeldCar) continue;
-                Vector3 dir = v.Position - landPos;
-                dir.Z = 0f;
-                if (dir.Length() > 0.1f) dir.Normalize();
-                v.Velocity = dir * 24.0f + Vector3.WorldUp * 11.0f;
-            }
-        }
-
-        // 3. Поднять машину на ПКМ и швырнуть на ЛКМ
-        if (hulkHeldCar != null)
-        {
-            if (!hulkHeldCar.Exists())
-            {
-                hulkHeldCar = null;
-            }
-            else if (Game.IsControlJustPressed(GTA.Control.Attack))
-            {
-                // Бросаем машину вперёд по направлению камеры!
-                Vehicle thrown = hulkHeldCar;
-                hulkHeldCar = null;
-                thrown.Detach();
-                thrown.IsCollisionEnabled = true;
-                thrown.Velocity = GameplayCamera.Direction * 55.0f + Vector3.WorldUp * 10.0f;
-                GameplayCamera.Shake(CameraShake.MediumExplosion, 0.8f);
-                hulkLastPunchTime = Game.GameTime;
-                return;
-            }
-        }
-        else
-        {
-            // ПКМ рядом с машиной -> Халк поднимает её над головой!
-            if (Game.IsControlJustPressed(GTA.Control.Aim))
-            {
-                Vehicle closest = null;
-                float bestDist = 5.5f;
-                foreach (Vehicle v in World.GetNearbyVehicles(ped, 6.0f))
-                {
-                    if (v == null || !v.Exists()) continue;
-                    float d = v.Position.DistanceTo(ped.Position);
-                    if (d < bestDist)
-                    {
-                        bestDist = d;
-                        closest = v;
-                    }
-                }
-
-                if (closest != null)
-                {
-                    hulkHeldCar = closest;
-                    hulkHeldCar.IsCollisionEnabled = false;
-                    Function.Call(Hash.ATTACH_ENTITY_TO_ENTITY, hulkHeldCar.Handle, ped.Handle, 0, 0f, 0.5f, 2.5f, 0f, 0f, 0f, false, false, false, false, 2, true);
-                    ShowHint("Машина поднята! Нажмите [ЛКМ], чтобы швырнуть её!", 4000);
-                    return;
-                }
-            }
-
-            // 4. Супер-удар Халка (ЛКМ) — отбрасывает людей и машины!
-            if (Game.IsControlJustPressed(GTA.Control.Attack) && Game.GameTime - hulkLastPunchTime > 350)
-            {
-                hulkLastPunchTime = Game.GameTime;
-                Vector3 punchCenter = ped.Position + ped.ForwardVector * 2.5f;
-                bool hitSomething = false;
-
-                foreach (Ped p in World.GetNearbyPeds(ped, 5.5f))
-                {
-                    if (p == null || !p.Exists() || p == ped || allies.Contains(p)) continue;
-                    if (p.Position.DistanceTo(punchCenter) < 3.5f)
-                    {
-                        Function.Call(Hash.SET_PED_TO_RAGDOLL, p.Handle, 3500, 3500, 0, true, true, false);
-                        p.Velocity = ped.ForwardVector * 40.0f + Vector3.WorldUp * 14.0f;
-                        hitSomething = true;
-                    }
-                }
-
-                foreach (Vehicle v in World.GetNearbyVehicles(ped, 6.5f))
-                {
-                    if (v == null || !v.Exists()) continue;
-                    if (v.Position.DistanceTo(punchCenter) < 4.5f)
-                    {
-                        v.Velocity = ped.ForwardVector * 38.0f + Vector3.WorldUp * 12.0f;
-                        hitSomething = true;
-                    }
-                }
-
-                if (hitSomething)
-                {
-                    GameplayCamera.Shake(CameraShake.MediumExplosion, 0.65f);
-                }
-            }
         }
     }
 
