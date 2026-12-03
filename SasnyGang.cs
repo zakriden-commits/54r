@@ -790,7 +790,9 @@ public class SasnyGang : Script
 
         if (driver != null)
         {
-            driver.Task.DriveTo(veh, player.Position, 8.0f, 35.0f, DrivingStyle.AvoidTrafficExtremely);
+            Function.Call(Hash.TASK_VEHICLE_DRIVE_TO_COORD, driver.Handle, veh.Handle,
+                player.Position.X, player.Position.Y, player.Position.Z,
+                35.0f, 0, veh.Model.Hash, 786603, 8.0f, true);
         }
 
         ShowHint("Подкрепление на " + customCarName + " в пути! (+" + spawned + ")", 3500);
@@ -859,7 +861,7 @@ public class SasnyGang : Script
                 if (player.IsInVehicle() && !p.IsInVehicle() && dist < 20f)
                 {
                     Vehicle pv = player.CurrentVehicle;
-                    if (pv != null && pv.FreeSeats > 0)
+                    if (pv != null && (pv.IsSeatFree(VehicleSeat.Passenger) || pv.IsSeatFree(VehicleSeat.LeftRear) || pv.IsSeatFree(VehicleSeat.RightRear)))
                     {
                         p.Task.EnterVehicle(pv, VehicleSeat.Any, 5000, 2.0f);
                         continue;
@@ -876,7 +878,7 @@ public class SasnyGang : Script
             }
             else if (homieOrderMode == 2) // Attack
             {
-                p.Task.FightAgainstHatedTargets(60f);
+                p.Task.CombatHatedTargetsAroundPed(60f);
             }
         }
 
@@ -972,7 +974,7 @@ public class SasnyGang : Script
                 enemy.Weapons.Give(weapon, 300, true, true);
                 Function.Call(Hash.SET_PED_COMBAT_ATTRIBUTES, enemy.Handle, 46, true);
                 Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, enemy.Handle, 0, false);
-                enemy.Task.FightAgainst(Game.Player.Character);
+                enemy.Task.Combat(Game.Player.Character);
 
                 Blip b = enemy.AddBlip();
                 if (b != null)
