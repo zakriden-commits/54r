@@ -175,9 +175,11 @@ public class SasnyTrainer : Script
         Tuple.Create("Чайка", "a_c_seagull")
     };
 
-    // --- Скачанные пользовательские модели (из scripts\SasnyModels.txt) ---
+    // --- Скачанные пользовательские модели (из scripts\SasnyModels.txt и scripts\SasnyCars.txt) ---
     private readonly List<Tuple<string, string>> customModels = new List<Tuple<string, string>>();
     private readonly string customModelsFile = @"scripts\SasnyModels.txt";
+    private readonly List<Tuple<string, string>> customCars = new List<Tuple<string, string>>();
+    private readonly string customCarsFile = @"scripts\SasnyCars.txt";
 
     // --- Список всех основных пушек GTA V Legacy ---
     private readonly WeaponHash[] allWeapons = new WeaponHash[]
@@ -383,6 +385,11 @@ public class SasnyTrainer : Script
         else if (currentMenu == 3) // Машины
         {
             items.Add(new MenuItem("Выбрать машину  >", () => OpenSubMenu(4)));
+            items.Add(new MenuItem("Скачанные машины  >", () =>
+            {
+                LoadCustomCars();
+                OpenSubMenu(17);
+            }));
 
             items.Add(new MenuItem("Полёт на машине (Пробел)", () => carFly, () =>
             {
@@ -645,6 +652,22 @@ public class SasnyTrainer : Script
             }
         }
 
+        else if (currentMenu == 17) // Скачанные машины
+        {
+            items.Add(new MenuItem("Обновить список (SasnyCars.txt)", () =>
+            {
+                LoadCustomCars();
+                ShowHint("Список авто обновлён! Найдено машин: " + customCars.Count, 3000);
+            }));
+
+            foreach (var entry in customCars)
+            {
+                string name = entry.Item1;
+                string modelName = entry.Item2;
+                items.Add(new MenuItem(name, () => SpawnVehicle(modelName, name)));
+            }
+        }
+
         return items;
     }
 
@@ -668,6 +691,7 @@ public class SasnyTrainer : Script
             case 14: return "РАЗНОЕ";
             case 15: return "ПОГОДА";
             case 16: return "СКАЧАННЫЕ МОДЕЛИ";
+            case 17: return "СКАЧАННЫЕ МАШИНЫ";
             default: return "ГЛАВНОЕ МЕНЮ";
         }
     }
@@ -681,7 +705,7 @@ public class SasnyTrainer : Script
 
     private void GoBack()
     {
-        if (currentMenu == 4 || currentMenu == 5)
+        if (currentMenu == 4 || currentMenu == 5 || currentMenu == 17)
         {
             OpenSubMenu(3);
         }
@@ -963,6 +987,57 @@ public class SasnyTrainer : Script
             ShowHint("Заспавнена машина: " + name, 3000);
         }
         model.MarkAsNoLongerNeeded();
+    }
+
+    private void LoadCustomCars()
+    {
+        customCars.Clear();
+        try
+        {
+            if (!File.Exists(customCarsFile))
+            {
+                string dir = Path.GetDirectoryName(customCarsFile);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                File.WriteAllLines(customCarsFile, new[]
+                {
+                    "# Скачанные машины (Add-On) для SASNY V1.4",
+                    "# Формат: Название в меню = имя_спавна",
+                    "# Пример: BMW M5 F90 = m5f90",
+                    "# Пример: Lamborghini Aventador = lp700r"
+                });
+            }
+
+            foreach (string rawLine in File.ReadAllLines(customCarsFile))
+            {
+                string line = rawLine.Trim();
+                if (string.IsNullOrEmpty(line) || line.StartsWith("#") || line.StartsWith("//"))
+                    continue;
+
+                string displayName;
+                string modelName;
+                int eq = line.IndexOf('=');
+                if (eq > 0)
+                {
+                    displayName = line.Substring(0, eq).Trim();
+                    modelName = line.Substring(eq + 1).Trim();
+                }
+                else
+                {
+                    displayName = line;
+                    modelName = line;
+                }
+
+                if (!string.IsNullOrEmpty(modelName))
+                {
+                    customCars.Add(new Tuple<string, string>(displayName, modelName));
+                }
+            }
+        }
+        catch { }
     }
 
     private void SetCarColor(int r, int g, int b, string colorName)
