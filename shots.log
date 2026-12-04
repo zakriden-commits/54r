@@ -17,24 +17,20 @@ ERROR: Condition "status < 0" is true. Returning: ERR_CANT_OPEN
 WARNING: All audio drivers failed, falling back to the dummy driver.
      at: initialize (servers/audio_server.cpp:247)
 
-SHOT: 01_menu.png 1920x1080
+SHOT: 01_menu.png 1280x720
 WARNING: Screen-space ambient occlusion (SSAO) can only be enabled when using the Forward+ rendering backend.
      at: environment_set_ssao (servers/rendering/storage/environment_storage.cpp:574)
-SHOT: 02_hallway.png 1920x1080
-SHOT: 03_living_room.png 1920x1080
-SHOT: 04_kitchen.png 1920x1080
-SHOT: 05_bedroom.png 1920x1080
-SHOT: 06_tv.png 1920x1080
-SHOT: 07_door_human.png 1920x1080
-SHOT: 08_door_eyes.png 1920x1080
-SHOT: 09_room_guest.png 1920x1080
-SHOT: 09b_door_monster.png 1920x1080
-SHOT: 09c_door_monster_eyes.png 1920x1080
-SHOT: 10_face_0.png 1920x1080
-SHOT: 10_face_2.png 1920x1080
-SHOT: 10_face_3.png 1920x1080
+SHOT: 02_hallway.png 1280x720
+SHOT: 03_living_room.png 1280x720
+SHOT: 04_kitchen.png 1280x720
+SHOT: 05_bedroom.png 1280x720
+SHOT: 06_tv.png 1280x720
+SHOT: 07_door_human.png 1280x720
+SHOT: 08_door_eyes.png 1280x720
+SHOT: 09_room_guest.png 1280x720
+SHOT: 09b_door_monster.png 1280x720
+SHOT: 09c_door_monster_eyes.png 1280x720
+SHOT: 10_face_0.png 1280x720
+SHOT: 10_face_2.png 1280x720
+SHOT: 10_face_3.png 1280x720
 SHOTS: done
-WARNING: ObjectDB instances leaked at exit (run with --verbose for details).
-     at: cleanup (core/object/object.cpp:2284)
-ERROR: 1 resources still in use at exit (run with --verbose for details).
-   at: clear (core/io/resource.cpp:604)
