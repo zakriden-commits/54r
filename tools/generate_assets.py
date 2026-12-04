@@ -113,22 +113,20 @@ def kitchen_tile_fn(x, y, w, h, base):
 
 
 def ceiling_fn(x, y, w, h, base):
-    stain = int(16 * math.sin(x * 0.025) * math.sin(y * 0.025))
-    noise = ((x * 733 + y * 281) & 15) - 7
-    v = stain + noise
+    n = (((x * 733 + y * 281) ^ (x // 5)) & 15) - 7
+    stain = int(5 * math.sin(x * 0.0043) * math.sin(y * 0.0039))
+    v = n + stain
     return base[0] + v, base[1] + v, base[2] + v
 
 
 def wallpaper_fn(x, y, w, h, base):
-    # Старая краска на стене: почти однотонная, с редкими полосами и потёками
-    sx = x % 192
-    stripe = 4 if sx < 96 else -3
+    # Крашеная стена: ровный тон + мелкое зерно + редкие потёртости (без узоров и муара)
     n = (((x * 2654435761) ^ (y * 40503)) & 255) / 255.0
-    grain = int((n - 0.5) * 13)
-    stain = int(8 * math.sin(x * 0.0063) * math.cos(y * 0.0041)) + int(5 * math.sin(y * 0.019))
-    streak = int(5 * math.sin(x * 0.27) * abs(math.sin(y * 0.0045)))
-    v = stripe + grain + stain + streak
-    return base[0] + v, base[1] + v, base[2] + int(v * 0.92)
+    grain = int((n - 0.5) * 11)
+    wear = -8 if ((x * 13 + y * 7) % 991) < 26 else 0
+    patch = int(3 * math.sin(x * 0.0051) * math.cos(y * 0.0037))
+    v = grain + wear + patch
+    return base[0] + v, base[1] + int(v * 0.97), base[2] + int(v * 0.9)
 
 
 def carpet_fn(x, y, w, h, base):

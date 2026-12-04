@@ -170,10 +170,10 @@ func _draw() -> void:
 
 	# --- шея ---
 	var neck := PackedVector2Array([
-		hc + Vector2(-44, 118), hc + Vector2(-52, 196),
-		hc + Vector2(52, 196), hc + Vector2(44, 118),
+		hc + Vector2(-52, 112), hc + Vector2(-62, 202),
+		hc + Vector2(62, 202), hc + Vector2(52, 112),
 	])
-	draw_colored_polygon(neck, skin.darkened(0.18))
+	_grad_fill(neck, hc + Vector2(0, 190), 140.0, skin.darkened(0.12), skin.darkened(0.42))
 	draw_polyline(_closed(neck), INK, 2.5)
 
 	# --- тело ---
@@ -187,13 +187,15 @@ func _draw() -> void:
 
 	# --- лицо ---
 	var face := _head_polygon(hc, fw, fh)
-	draw_colored_polygon(face, skin)
+	_grad_fill(face, hc + Vector2(-fw * 0.35, -fh * 0.25), 300.0, skin.lightened(0.12), skin.darkened(0.34))
 	# тени скул и висков
-	_ell(hc + Vector2(-fw * 0.62, 34), Vector2(34, 54), skin.darkened(0.16))
-	_ell(hc + Vector2(fw * 0.62, 34), Vector2(34, 54), skin.darkened(0.16))
-	_ell(hc + Vector2(0, -fh * 0.72), Vector2(fw * 0.9, 34), skin.darkened(0.12))
+	_ell(hc + Vector2(-fw * 0.62, 40), Vector2(30, 58), Color(0.18, 0.10, 0.07, 0.22))
+	_ell(hc + Vector2(fw * 0.62, 40), Vector2(30, 58), Color(0.18, 0.10, 0.07, 0.22))
+	_ell(hc + Vector2(0, -fh * 0.74), Vector2(fw * 0.9, 30), Color(0.2, 0.12, 0.08, 0.18))
+	# надбровная тень
+	_ell(hc + Vector2(0, -40), Vector2(fw * 0.78, 24), Color(0.12, 0.07, 0.05, 0.22))
 	# тень под челюстью
-	_ell(hc + Vector2(0, fh * 0.82), Vector2(fw * 0.62, 26), skin.darkened(0.3))
+	_ell(hc + Vector2(0, fh * 0.84), Vector2(fw * 0.6, 22), Color(0.15, 0.08, 0.06, 0.35))
 
 	# штриховка (тушь)
 	for h in hatch:
@@ -214,8 +216,8 @@ func _draw() -> void:
 	draw_line(hc + Vector2(eye_dx - 32, brow_y - 3 + lift - ang * 26), hc + Vector2(eye_dx + 32, brow_y + 5 - lift), hair, 8.0)
 
 	# глаза
-	_draw_eye(hc + Vector2(-eye_dx, eye_y) + Vector2(twitch * 0.5, 0), 32.0, 18.0, eye_col, true)
-	_draw_eye(hc + Vector2(eye_dx, eye_y), 32.0, 18.0, eye_col, false)
+	_draw_eye(hc + Vector2(-eye_dx, eye_y) + Vector2(twitch * 0.5, 0), 28.0, 15.5, eye_col, true)
+	_draw_eye(hc + Vector2(eye_dx, eye_y), 28.0, 15.5, eye_col, false)
 
 	# нос
 	draw_line(hc + Vector2(-2, -2), hc + Vector2(-10, 44), skin.darkened(0.34), 3.0)
@@ -262,30 +264,32 @@ func _draw() -> void:
 		draw_line(hc + Vector2(18, 126), hc + Vector2(46, 134), seam, 2.5)
 
 	# бумага: зерно, сгибы, царапины
-	for s in specks:
-		var p: Vector2 = s[0]
-		draw_circle(p, s[1], Color(0.08, 0.05, 0.02, s[2]))
-	for fy in [196.0, 468.0]:
-		draw_line(Vector2(24, fy), Vector2(CW - 24, fy), Color(0.85, 0.82, 0.7, 0.05), 2.0)
-	for i in range(5):
-		var sx := 40.0 + i * 96.0
-		draw_line(Vector2(sx, 70), Vector2(sx + 18, 110), Color(0.9, 0.88, 0.78, 0.10), 1.4)
+	for sp in specks:
+		var p: Vector2 = sp[0]
+		draw_circle(p, sp[1], Color(0.08, 0.05, 0.02, sp[2]))
 
 
 func _body_polygon(cx: float, off: Vector2, inflate: float, fill: Color, coat: Color) -> void:
-	var w := 214.0 * inflate
-	var top := 470.0
+	var w := 208.0 * inflate
+	var top := 476.0
 	var pts := PackedVector2Array([
-		Vector2(cx - 62 * inflate, top - 18) + off,
-		Vector2(cx - w, top + 88) + off,
-		Vector2(cx - w - 12, CH + 30) + off,
-		Vector2(cx + w + 12, CH + 30) + off,
-		Vector2(cx + w, top + 88) + off,
-		Vector2(cx + 62 * inflate, top - 18) + off,
+		Vector2(cx - 58 * inflate, top - 16) + off,
+		Vector2(cx - 118 * inflate, top + 8) + off,
+		Vector2(cx - 168 * inflate, top + 34) + off,
+		Vector2(cx - w, top + 84) + off,
+		Vector2(cx - w - 10, CH + 30) + off,
+		Vector2(cx + w + 10, CH + 30) + off,
+		Vector2(cx + w, top + 84) + off,
+		Vector2(cx + 168 * inflate, top + 34) + off,
+		Vector2(cx + 118 * inflate, top + 8) + off,
+		Vector2(cx + 58 * inflate, top - 16) + off,
 	])
-	draw_colored_polygon(pts, fill)
+	pts = _wobble(pts, 1.8)
 	if fill == coat:
+		_grad_fill(pts, Vector2(cx, top + 150), 420.0, coat.lightened(0.10), coat.darkened(0.32))
 		draw_polyline(_closed(pts), INK, 2.6)
+	else:
+		draw_colored_polygon(pts, fill)
 		# воротник
 		var collar := PackedVector2Array([
 			Vector2(cx - 64, top - 24) + off,
@@ -317,51 +321,61 @@ func _draw_hair_front(hc: Vector2, fw: float, fh: float, hair: Color, style: Str
 	if hood:
 		var hp := PackedVector2Array([
 			hc + Vector2(-fw - 34, -fh * 0.55),
-			hc + Vector2(-fw - 26, fh * 0.55),
-			hc + Vector2(-fw * 0.55, fh * 0.4),
-			hc + Vector2(0, -fh * 0.34),
-			hc + Vector2(fw * 0.55, fh * 0.4),
-			hc + Vector2(fw + 26, fh * 0.55),
+			hc + Vector2(-fw - 26, fh * 0.5),
+			hc + Vector2(-fw * 0.55, fh * 0.34),
+			hc + Vector2(0, -fh * 0.32),
+			hc + Vector2(fw * 0.55, fh * 0.34),
+			hc + Vector2(fw + 26, fh * 0.5),
 			hc + Vector2(fw + 34, -fh * 0.55),
-			hc + Vector2(0, -fh - 34),
+			hc + Vector2(0, -fh - 30),
 		])
-		draw_colored_polygon(hp, hair)
+		hp = _wobble(hp, 2.4)
+		_grad_fill(hp, hc + Vector2(0, -fh * 0.4), 320.0, hair.lightened(0.10), hair.darkened(0.4))
 		draw_polyline(_closed(hp), INK, 2.5)
 		return
 
 	if style == "bald":
-		_ell(hc + Vector2(-34, -fh * 0.78), Vector2(46, 26), Color(0.78, 0.72, 0.62, 0.25))
+		_ell(hc + Vector2(-30, -fh * 0.8), Vector2(44, 24), Color(0.78, 0.72, 0.62, 0.2))
 		return
 
-	# шапка волос
 	var cap := PackedVector2Array()
-	cap.append(hc + Vector2(-fw - 4, -fh * 0.28))
-	cap.append(hc + Vector2(-fw - 2, -fh * 0.78))
-	cap.append(hc + Vector2(-fw * 0.4, -fh - 20))
-	cap.append(hc + Vector2(fw * 0.45, -fh - 16))
-	cap.append(hc + Vector2(fw + 2, -fh * 0.72))
-	cap.append(hc + Vector2(fw + 4, -fh * 0.24))
-	cap.append(hc + Vector2(fw * 0.62, -fh * 0.5))
-	cap.append(hc + Vector2(fw * 0.18, -fh * 0.72))
-	cap.append(hc + Vector2(-fw * 0.2, -fh * 0.6))
-	cap.append(hc + Vector2(-fw * 0.62, -fh * 0.72))
-	draw_colored_polygon(cap, hair)
-	draw_polyline(_closed(cap), INK, 2.2)
-	# пряди
-	for i in range(11):
-		var x0 := -fw + i * (fw * 2.0 / 11.0)
-		draw_line(hc + Vector2(x0, -fh * 0.55), hc + Vector2(x0 + 16, -fh * 0.02), hair.lightened(0.12), 2.0)
+	cap.append(hc + Vector2(-fw - 6, -fh * 0.34))
+	cap.append(hc + Vector2(-fw - 4, -fh * 0.8))
+	cap.append(hc + Vector2(-fw * 0.42, -fh - 22))
+	cap.append(hc + Vector2(fw * 0.4, -fh - 18))
+	cap.append(hc + Vector2(fw + 2, -fh * 0.74))
+	cap.append(hc + Vector2(fw + 6, -fh * 0.3))
+
+	# живая рваная чёлка
+	var n := 14
+	for i in range(n + 1):
+		var k := float(i) / float(n)
+		var x := fw + 6.0 - k * (2.0 * fw + 12.0)
+		var y := -fh * 0.30 + sin(k * 9.5 + 1.4) * 12.0 + (9.0 if i % 4 == 0 else 0.0) + sin(k * 21.0) * 4.0
+		cap.append(hc + Vector2(x, y))
+
+	cap = _wobble(cap, 2.0)
+	_grad_fill(cap, hc + Vector2(-fw * 0.3, -fh * 0.7), 340.0, hair.lightened(0.12), hair.darkened(0.45))
+	draw_polyline(_closed(cap), INK, 2.3)
+
+	# пряди волос
+	for i in range(9):
+		var k := float(i) / 8.0
+		var x0 := -fw * 0.95 + k * (fw * 1.9)
+		draw_line(hc + Vector2(x0, -fh * 0.62), hc + Vector2(x0 + 14, -fh * 0.02 + sin(k * 7.0) * 8.0), hair.lightened(0.18), 1.8)
+
 	if style == "long":
-		# спадающие пряди по бокам лица
 		for side in [-1.0, 1.0]:
 			var lock := PackedVector2Array([
-				hc + Vector2(side * (fw + 2), -fh * 0.6),
-				hc + Vector2(side * (fw + 24), -fh * 0.1),
-				hc + Vector2(side * (fw + 12), fh * 0.75),
-				hc + Vector2(side * (fw - 10), fh * 0.2),
+				hc + Vector2(side * (fw + 2), -fh * 0.55),
+				hc + Vector2(side * (fw + 30), -fh * 0.05),
+				hc + Vector2(side * (fw + 20), fh * 0.85),
+				hc + Vector2(side * (fw - 4), fh * 0.95),
+				hc + Vector2(side * (fw - 14), fh * 0.2),
 			])
-			draw_colored_polygon(lock, hair)
-			draw_polyline(_closed(lock), INK, 1.8)
+			lock = _wobble(lock, 2.2)
+			_grad_fill(lock, hc + Vector2(side * fw, fh * 0.2), 260.0, hair.lightened(0.05), hair.darkened(0.4))
+			draw_polyline(_closed(lock), INK, 2.0)
 
 
 func _draw_eye(c: Vector2, rx: float, ry: float, iris_col: Color, left: bool) -> void:
@@ -445,6 +459,23 @@ func _ell(c: Vector2, r: Vector2, col: Color) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+func _wobble(pts: PackedVector2Array, amp: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in range(pts.size()):
+		var p := pts[i]
+		var d := Vector2(sin(i * 2.7 + 1.3), cos(i * 1.9 + 0.7)) * amp
+		out.append(p + Vector2(d.x * 0.7, d.y * 0.5))
+	return out
+
+
+func _grad_fill(pts: PackedVector2Array, center: Vector2, radius: float, lit: Color, dark: Color) -> void:
+	var cols := PackedColorArray()
+	for p in pts:
+		var k: float = clampf(((p.x - center.x) * 0.6 + (p.y - center.y) * 0.8) / radius, -1.0, 1.0)
+		cols.append(lit.lerp(dark, clampf(k * 0.5 + 0.5, 0.0, 1.0)))
+	draw_polygon(pts, cols)
+
+
 func _closed(pts: PackedVector2Array) -> PackedVector2Array:
 	var out := PackedVector2Array(pts)
 	if pts.size() > 0:
@@ -464,4 +495,4 @@ func _head_polygon(c: Vector2, w: float, h: float) -> PackedVector2Array:
 			x *= lerpf(1.0, 0.62, k * k)
 			y *= lerpf(1.0, 1.06, k)
 		pts.append(c + Vector2(x, y))
-	return pts
+	return _wobble(pts, 2.6)

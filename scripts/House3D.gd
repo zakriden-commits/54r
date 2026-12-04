@@ -260,6 +260,19 @@ func _build_house() -> void:
 	for x in [-6.85, 6.85]:
 		_decor(Vector3(x, 2.88, 0), Vector3(0.08, 0.12, 11.7), trim)
 
+	# Молдинг-панель (chair rail) — стены не выглядят голыми
+	var rail := _flat(Color(0.19, 0.14, 0.10), 0.62)
+	for z in [-5.9, 5.9]:
+		_decor(Vector3(0, 1.02, z), Vector3(13.6, 0.1, 0.05), rail)
+	for x in [-6.9, 6.9]:
+		_decor(Vector3(x, 1.02, 0), Vector3(0.05, 0.1, 11.6), rail)
+	for x in [-1.29, 1.29]:
+		_decor(Vector3(x, 1.02, -1.2), Vector3(0.05, 0.1, 9.0), rail)
+		_decor(Vector3(x, 1.02, 4.8), Vector3(0.05, 0.1, 2.2), rail)
+	for z in [0.49, 0.31]:
+		_decor(Vector3(-4.6, 1.02, z), Vector3(4.6, 0.1, 0.05), rail)
+		_decor(Vector3(4.2, 1.02, z), Vector3(5.6, 0.1, 0.05), rail)
+
 	# Лампы
 	_add_lamp(Vector3(0, 2.82, 3.0), Color(1.0, 0.86, 0.68), 1.7, 7.0, true)     # коридор
 	_add_lamp(Vector3(-4.2, 2.82, 3.6), Color(1.0, 0.82, 0.6), 1.9, 9.0, true)  # гостиная
@@ -514,8 +527,9 @@ func _build_furniture() -> void:
 
 	# --- СВЕТОДИОДЫ/МЕЛОЧИ: фотографии в рамках ---
 	for p in [Vector3(-6.84, 1.9, 0.9), Vector3(-6.84, 1.5, 1.2), Vector3(1.14, 1.75, 5.0)]:
-		_decor(p, Vector3(0.03, 0.34, 0.26), dark)
-		_decor(p + Vector3(0.02, 0, 0), Vector3(0.02, 0.26, 0.19), paper)
+		_decor(p, Vector3(0.03, 0.4, 0.32), dark)
+		_decor(p + Vector3(0.02, 0, 0), Vector3(0.02, 0.31, 0.24), _flat(Color(0.34, 0.28, 0.2), 0.9))
+		_decor(p + Vector3(0.035, 0.02, 0), Vector3(0.01, 0.12, 0.1), _flat(Color(0.18, 0.14, 0.1), 0.9))
 
 	# Отдельная дверь в ванную для вида (в коридоре, север)
 	_box(Vector3(0, 1.1, -5.8), Vector3(1.0, 2.2, 0.08), door_mat)
@@ -1185,8 +1199,8 @@ func _open_door() -> void:
 	box.add_child(holder)
 	door_rig = RIG_SCRIPT.new()
 	door_rig.setup(g)
-	door_rig.scale = Vector2(0.92, 0.92)
-	door_rig.position = Vector2(0, 12)
+	door_rig.scale = Vector2(1.0, 1.0)
+	door_rig.position = Vector2(0, 0)
 	holder.add_child(door_rig)
 
 	var v := VBoxContainer.new()
@@ -1202,7 +1216,7 @@ func _open_door() -> void:
 
 	door_speech = _make_label("", ui_font, 22, Color(0.95, 0.93, 0.88))
 	door_speech.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	door_speech.custom_minimum_size = Vector2(1120, 120)
+	door_speech.custom_minimum_size = Vector2(1120, 168)
 	door_speech.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(door_speech)
 
