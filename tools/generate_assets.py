@@ -88,16 +88,17 @@ def floor_wood_fn(x, y, w, h, base):
 
 
 def door_wood_fn(x, y, w, h, base):
-    # Тяжёлая деревянная дверь: тонкая текстура, панели, царапины
+    # Тяжёлая деревянная дверь: только древесные волокна и царапины (панели — в 3D)
     grain = int(5 * math.sin(x * 0.035 + math.sin(y * 0.012) * 1.4))
-    border = x < 14 or x > w - 14 or y < 14 or y > h - 14
-    panel = (40 < x < w - 40) and (40 < y < h - 40)
-    d = -14 if border else (6 if panel else 0)
     noise = (((x * 977 + y * 353) & 7) - 3)
     scratch = 0
     if (x * 7 + y * 13) % 9701 < 3:
-        scratch = -14
-    return base[0] + grain + d + noise + scratch, base[1] + grain + d + noise + scratch, base[2] + grain // 2 + d
+        scratch = -12
+    knot = 0
+    if ((x % 190) - 95) ** 2 + ((y % 160) - 80) ** 2 < 300:
+        knot = -10
+    v = grain + noise + scratch + knot
+    return base[0] + v, base[1] + v, base[2] + int(v * 0.85)
 
 
 def kitchen_tile_fn(x, y, w, h, base):
@@ -186,6 +187,56 @@ def gen_stereo_horror_track(path: str, dur: float, mode: str = "lobby") -> None:
                 + 0.20 * math.sin(2 * math.pi * 48.9 * t)
                 + 0.14 * lfo2 * math.sin(2 * math.pi * 103.8 * t + math.cos(t * 1.1))
                 + 0.25 * lp_r * lfo1
+            )
+        elif mode == "night2":
+            # вторая ночь: ниже, тяжелее, с медленным сердцебиением
+            pulse = 0.5 + 0.5 * math.sin(2 * math.pi * 0.85 * t)
+            heartbeat = (0.5 + 0.5 * math.sin(2 * math.pi * 0.85 * t)) ** 9
+            base_l = (
+                0.20 * math.sin(2 * math.pi * 43.65 * t)
+                + 0.15 * math.sin(2 * math.pi * 46.25 * t)
+                + 0.10 * math.sin(2 * math.pi * 87.3 * t + 0.7 * math.sin(t * 0.31))
+                + 0.22 * lp_l * (0.35 + 0.65 * lfo1)
+                + 0.16 * heartbeat * math.sin(2 * math.pi * 55.0 * t)
+            )
+            base_r = (
+                0.20 * math.sin(2 * math.pi * 43.75 * t + 0.3)
+                + 0.15 * math.sin(2 * math.pi * 46.4 * t)
+                + 0.10 * math.sin(2 * math.pi * 89.1 * t + 0.9 * math.sin(t * 0.27))
+                + 0.22 * lp_r * (0.35 + 0.65 * lfo2)
+                + 0.16 * heartbeat * math.sin(2 * math.pi * 55.2 * t)
+            )
+        elif mode == "night3":
+            # третья ночь: диссонирующий высокий кластер и шёпот
+            whisper = lp_l * (0.5 + 0.5 * math.sin(2 * math.pi * 3.1 * t)) * (0.5 + 0.5 * lfo1)
+            base_l = (
+                0.14 * math.sin(2 * math.pi * 41.2 * t)
+                + 0.09 * math.sin(2 * math.pi * 329.6 * t + 0.5 * math.sin(t * 0.4))
+                + 0.075 * math.sin(2 * math.pi * 349.2 * t)
+                + 0.5 * lp_l * (0.4 + 0.6 * lfo2)
+                + 0.30 * whisper
+            )
+            base_r = (
+                0.14 * math.sin(2 * math.pi * 41.3 * t + 0.2)
+                + 0.09 * math.sin(2 * math.pi * 466.2 * t + 0.6 * math.sin(t * 0.36))
+                + 0.075 * math.sin(2 * math.pi * 493.9 * t)
+                + 0.5 * lp_r * (0.4 + 0.6 * lfo1)
+                + 0.30 * whisper
+            )
+        elif mode == "ending":
+            # финал: медленно поднимающаяся квинта, надежда и холод
+            rise = min(1.0, t / max(1.0, dur * 0.6))
+            base_l = (
+                0.22 * (1.0 - rise * 0.5) * math.sin(2 * math.pi * 49.0 * t)
+                + 0.16 * math.sin(2 * math.pi * (73.4 + 6.0 * rise) * t)
+                + 0.12 * math.sin(2 * math.pi * (98.0 + 12.0 * rise) * t + 0.4)
+                + 0.18 * lp_l * (0.4 + 0.6 * lfo1)
+            )
+            base_r = (
+                0.22 * (1.0 - rise * 0.5) * math.sin(2 * math.pi * 49.1 * t + 0.3)
+                + 0.16 * math.sin(2 * math.pi * (73.6 + 6.0 * rise) * t + 0.5)
+                + 0.12 * math.sin(2 * math.pi * (98.3 + 12.0 * rise) * t)
+                + 0.18 * lp_r * (0.4 + 0.6 * lfo2)
             )
         else:
             base_l = 0.14 * math.sin(2 * math.pi * 50.0 * t) + 0.45 * lp_l * (0.4 + 0.6 * lfo1)
@@ -642,10 +693,16 @@ def main():
         print("Generating 44.1kHz Stereo Horror Soundtrack...")
         gen_stereo_horror_track("assets/audio/music/lobby_theme.wav", 180.0, "lobby")
         gen_stereo_horror_track("assets/audio/music/house_ambient.wav", 180.0, "house")
+        gen_stereo_horror_track("assets/audio/music/house_night2.wav", 150.0, "night2")
+        gen_stereo_horror_track("assets/audio/music/house_night3.wav", 150.0, "night3")
+        gen_stereo_horror_track("assets/audio/music/ending_theme.wav", 120.0, "ending")
     else:
         print("Generating horror music & SFX...")
         gen_lobby_music("assets/audio/music/lobby_theme.wav")
         gen_house_ambient("assets/audio/music/house_ambient.wav")
+        gen_stereo_horror_track("assets/audio/music/house_night2.wav", 18.0, "night2")
+        gen_stereo_horror_track("assets/audio/music/house_night3.wav", 18.0, "night3")
+        gen_stereo_horror_track("assets/audio/music/ending_theme.wav", 18.0, "ending")
 
     print("Generating natural SFX...")
     gen_door_knock("assets/audio/sfx/door_knock.wav")

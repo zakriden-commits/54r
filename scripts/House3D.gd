@@ -64,6 +64,7 @@ var _tv_light: OmniLight3D
 var _time: float = 0.0
 var _tv_opened_for_night: int = -1
 var _knocked_guest: int = -1
+var _music_night: int = -1
 
 
 func _ready() -> void:
@@ -79,7 +80,7 @@ func _ready() -> void:
 
 	GameState.state_changed.connect(_on_state_changed)
 	GameState.night_resolved.connect(_on_night_resolved)
-	AudioManager.play_music("res://assets/audio/music/house_ambient.wav", 2.0)
+	_sync_music()
 	_refresh_room_guests()
 	_on_state_changed()
 
@@ -337,8 +338,11 @@ func _build_furniture() -> void:
 	_decor(Vector3(0, 1.55, 5.79), Vector3(0.055, 0.055, 0.03), brass)   # глазок
 	_decor(Vector3(0.42, 1.08, 5.78), Vector3(0.07, 0.07, 0.07), brass)  # ручка
 	_decor(Vector3(0.42, 1.08, 5.7), Vector3(0.05, 0.05, 0.14), brass)
-	for i in range(3):
-		_decor(Vector3(0, 0.45 + i * 0.62, 5.8), Vector3(1.1, 0.04, 0.02), door_mat)
+	# Филёнки двери (объёмные панели, а не текстура)
+	var door_panel := _flat(Color(0.16, 0.10, 0.07), 0.7)
+	for dz in [0.42, 1.62]:
+		for dx in [-0.3, 0.3]:
+			_decor(Vector3(dx, dz, 5.8), Vector3(0.44, 0.86, 0.03), door_panel)
 	# Цепочка и засов
 	_decor(Vector3(-0.4, 1.65, 5.78), Vector3(0.16, 0.05, 0.05), metal)
 
@@ -868,7 +872,25 @@ func _modal_open() -> bool:
 	return tv_overlay.visible or door_overlay.visible or inspect_overlay.visible or result_overlay.visible or ending_overlay.visible
 
 
+func _night_music() -> String:
+	match int(GameState.current_night):
+		2:
+			return "res://assets/audio/music/house_night2.wav"
+		3:
+			return "res://assets/audio/music/house_night3.wav"
+		_:
+			return "res://assets/audio/music/house_ambient.wav"
+
+
+func _sync_music() -> void:
+	if _music_night == int(GameState.current_night):
+		return
+	_music_night = int(GameState.current_night)
+	AudioManager.play_music(_night_music(), 1.6)
+
+
 func _on_state_changed() -> void:
+	_sync_music()
 	night_label.text = "НОЧЬ %d / %d" % [int(GameState.current_night), int(GameState.MAX_NIGHTS)]
 	_update_notes()
 	_refresh_room_guests()
@@ -1572,6 +1594,7 @@ func _show_ending(win: bool) -> void:
 	_clear(ending_overlay)
 	player.set_locked(true)
 	ending_overlay.visible = true
+	AudioManager.play_music("res://assets/audio/music/ending_theme.wav", 2.0)
 	var result := GameState.last_result
 	_panel_bg(ending_overlay, Color(0.03, 0.035, 0.03, 0.99) if win else Color(0.12, 0.008, 0.008, 0.99))
 
