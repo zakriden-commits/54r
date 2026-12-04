@@ -22,6 +22,7 @@ WARNING: Screen-space ambient occlusion (SSAO) can only be enabled when using th
      at: environment_set_ssao (servers/rendering/storage/environment_storage.cpp:574)
 SHOT: 02_hallway.png 1280x720
 SHOT: 03_living_room.png 1280x720
+SHOT: 03b_tv_corner.png 1280x720
 SHOT: 04_kitchen.png 1280x720
 SHOT: 05_bedroom.png 1280x720
 SHOT: 06_tv.png 1280x720
