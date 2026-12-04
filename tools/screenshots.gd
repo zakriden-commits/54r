@@ -24,32 +24,6 @@ func _ready() -> void:
 	await get_tree().create_timer(1.2).timeout
 	await _shot("02_hallway.png")
 
-	# Диагностика: крупные плоские меши (что лежит на полу)
-	var dbg := PackedStringArray()
-	for mi in house.find_children("*", "MeshInstance3D", true, false):
-		var nn := mi as MeshInstance3D
-		if nn == null or nn.mesh == null:
-			continue
-		var aabb: AABB = nn.global_transform * nn.get_aabb()
-		if aabb.size.x * aabb.size.z > 4.0 and aabb.get_center().y < 1.5:
-			var mat := nn.material_override as StandardMaterial3D
-			var extra := ""
-			if mat != null:
-				extra = " albedo=%s rough=%.2f emis=%.2f" % [str(mat.albedo_color), mat.roughness, mat.emission_energy_multiplier]
-			dbg.append("%s %s %s" % [nn.name, str(aabb), extra])
-	var df := FileAccess.open("res://shots/debug_meshes.txt", FileAccess.WRITE)
-	if df != null:
-		df.store_string("\n".join(dbg))
-		df.close()
-
-	_move_player(Vector3(-2.3, 0.15, 1.5), 128.0, -5.0)
-	await get_tree().create_timer(0.8).timeout
-	await _shot("03_living_room.png")
-
-	_move_player(Vector3(-4.4, 0.15, 1.9), 246.0, -4.0)
-	await get_tree().create_timer(0.8).timeout
-	await _shot("03b_tv_corner.png")
-
 	_move_player(Vector3(-2.0, 0.15, -2.3), 92.0, -6.0)
 	await get_tree().create_timer(0.8).timeout
 	await _shot("04_kitchen.png")
@@ -106,7 +80,6 @@ func _ready() -> void:
 	test_light.shadow_enabled = false
 	house.add_child(test_light)
 	await get_tree().create_timer(0.5).timeout
-	await _shot("04b_kitchen_test_light.png")
 	test_light.queue_free()
 
 	_move_player(Vector3(2.0, 0.15, -3.3), 268.0, -6.0)

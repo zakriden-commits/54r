@@ -599,7 +599,7 @@ func _build_furniture() -> void:
 
 	# --- КУХНЯ ---
 	# Плитка на полу кухни (отдельная плоскость поверх паркета)
-	var tile_floor := _mat("res://assets/textures/kitchen_tile.png", Vector3(5, 6, 1), 0.62)
+	var tile_floor := _mat("res://assets/textures/kitchen_tile.png", Vector3(2, 2.2, 1), 0.7)
 	_decor(Vector3(-4.1, 0.006, -2.78), Vector3(5.7, 0.008, 6.2), tile_floor)
 	_prop("Table_RoundLarge", Vector3(-4.4, 0, -2.6), 0, 0.0, true)
 	for p: Vector3 in [Vector3(-5.0, 0, -1.8), Vector3(-3.8, 0, -1.8), Vector3(-5.0, 0, -3.4), Vector3(-3.8, 0, -3.4)]:
