@@ -64,35 +64,31 @@ func _ready() -> void:
 	if lf != null:
 		lf.store_string("\n".join(lights_dump))
 		lf.close()
-	# Дамп всех мешей в зоне кухни
+	# Дамп ВСЕХ крупных мешей + тест: скрыть их все
 	var kdump := PackedStringArray()
-	var biggest: MeshInstance3D = null
-	var best_area := 0.0
+	var hidden: Array = []
 	for mi in house.find_children("*", "MeshInstance3D", true, false):
 		var nn2 := mi as MeshInstance3D
 		if nn2 == null or nn2.mesh == null:
 			continue
 		var ab: AABB = nn2.global_transform * nn2.get_aabb()
-		var c := ab.get_center()
-		if c.x < -1.3 and c.z < 0.6 and c.y < 1.2:
+		if ab.size.x * ab.size.z > 5.0:
 			var mat2 := nn2.material_override as StandardMaterial3D
 			var info := "-"
 			if mat2 != null:
 				info = "albedo=%s rough=%.2f metal=%.2f tex=%s" % [str(mat2.albedo_color), mat2.roughness, mat2.metallic, str(mat2.albedo_texture)]
 			kdump.append("%s %s %s parent=%s" % [nn2.name, str(ab), info, nn2.get_parent().name])
-		if ab.size.x * ab.size.z > best_area:
-			best_area = ab.size.x * ab.size.z
-			biggest = nn2
+			hidden.append(nn2)
 	var kf := FileAccess.open("res://shots/debug_kitchen_meshes.txt", FileAccess.WRITE)
 	if kf != null:
 		kf.store_string("\n".join(kdump))
 		kf.close()
-	if biggest != null:
-		print("BIGGEST ", biggest.name, " area=", best_area)
-		biggest.visible = false
-		await get_tree().create_timer(0.4).timeout
-		await _shot("04c_kitchen_nofloor.png")
-		biggest.visible = true
+	for h in hidden:
+		(h as MeshInstance3D).visible = false
+	await get_tree().create_timer(0.4).timeout
+	await _shot("04c_kitchen_nobigmeshes.png")
+	for h in hidden:
+		(h as MeshInstance3D).visible = true
 
 	var test_light := OmniLight3D.new()
 	test_light.position = Vector3(-4.4, 1.1, -3.0)
