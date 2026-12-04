@@ -1162,19 +1162,23 @@ public class SasnyTrainer : Script
             }
         }
 
-        UpdatePlayerFeatures();
-        UpdateWeaponFeatures();
-        UpdateVehicleFeatures();
-        UpdateCrowdFeatures();
-        UpdateMiscFeatures();
+        try
+        {
+            UpdatePlayerFeatures();
+            UpdateWeaponFeatures();
+            UpdateVehicleFeatures();
+            UpdateCrowdFeatures();
+            UpdateMiscFeatures();
+        }
+        catch { }
 
         if (menuOpen)
         {
             Game.DisableControlThisFrame(GTA.Control.Phone);
-            DrawMenu();
+            try { DrawMenu(); } catch { }
         }
 
-        DrawHint();
+        try { DrawHint(); } catch { }
     }
 
     private void UpdatePlayerFeatures()
