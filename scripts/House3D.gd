@@ -322,12 +322,29 @@ func _load_glb_file(path: String) -> Node3D:
 	if doc.append_from_file(path, st) == OK:
 		var scn := doc.generate_scene(st)
 		if scn != null:
+			_autoplay_animations(scn)
 			return scn
 	if ResourceLoader.exists(path):
 		var ps := load(path) as PackedScene
 		if ps != null:
 			return ps.instantiate() as Node3D
 	return null
+
+
+## Если в модели есть анимация (например, персонаж с ходьбой) — запускаем первый клип.
+func _autoplay_animations(scn: Node) -> void:
+	for n in scn.find_children("*", "AnimationPlayer", true, false):
+		var ap := n as AnimationPlayer
+		if ap == null:
+			continue
+		var names := ap.get_animation_list()
+		if names.is_empty():
+			continue
+		var anim := ap.get_animation(names[0])
+		if anim != null:
+			anim.loop_mode = Animation.LOOP_LINEAR
+		ap.play(names[0])
+		return
 
 
 func _external_dirs() -> Array:
@@ -360,8 +377,12 @@ func _load_external_models() -> void:
 			var sec := f.get_basename()
 			var pos: Vector3 = EXTERNAL_SLOTS[slot % EXTERNAL_SLOTS.size()]
 			var rot := 0.0
-			var fit := 0.9
 			var col := true
+			# Высокая узкая модель — это персонаж, а не мебель: ставим в рост.
+			var bb := _local_aabb(inst)
+			var fit := 0.9
+			if bb.size.y > maxf(bb.size.x, bb.size.z) * 1.4 and bb.size.y > 0.4:
+				fit = 1.78
 			if cfg.has_section(sec):
 				var pv = cfg.get_value(sec, "pos", pos)
 				if pv is Vector3:
