@@ -1,0 +1,57 @@
+name: Build Windows EXE (Godot 4.3)
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  export-windows:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: "4.3"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Cyrillic Bone Horror Font (Rubik Wet Paint)
+        run: |
+          curl -sL "https://github.com/google/fonts/raw/main/ofl/rubikwetpaint/RubikWetPaint-Regular.ttf" -o assets/fonts/BoneHorror.ttf || true
+
+      - name: Install Godot 4.3 & Windows Export Templates
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O godot.zip
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -O templates.tpz
+          unzip -q templates.tpz -d templates_tmp
+          mv templates_tmp/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+          rm -rf godot.zip templates.tpz templates_tmp
+
+      - name: Import Godot Assets
+        run: |
+          mkdir -p build/windows
+          godot --headless --path . --import --quit || true
+
+      - name: Export Windows Desktop (.exe + .pck)
+        run: |
+          godot --headless --path . --export-release "Windows Desktop" build/windows/VPUSTIT_ILI_NET.exe
+          ls -lh build/windows/
+
+      - name: Package Windows Build
+        run: |
+          cd build/windows
+          zip -r ../../VPUSTIT_ILI_NET_Windows.zip .
+          ls -lh ../../VPUSTIT_ILI_NET_Windows.zip
+
+      - name: Upload Windows Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VPUSTIT_ILI_NET_Windows
+          path: VPUSTIT_ILI_NET_Windows.zip
