@@ -598,6 +598,9 @@ func _build_furniture() -> void:
 	_prop("Drawer_1", Vector3(-2.95, 0, 0.82), 0, 0.62, true)
 
 	# --- КУХНЯ ---
+	# Плитка на полу кухни (отдельная плоскость поверх паркета)
+	var tile_floor := _mat("res://assets/textures/kitchen_tile.png", Vector3(5, 6, 1), 0.62)
+	_decor(Vector3(-4.1, 0.006, -2.78), Vector3(5.7, 0.008, 6.2), tile_floor)
 	_prop("Table_RoundLarge", Vector3(-4.4, 0, -2.6), 0, 0.0, true)
 	for p: Vector3 in [Vector3(-5.0, 0, -1.8), Vector3(-3.8, 0, -1.8), Vector3(-5.0, 0, -3.4), Vector3(-3.8, 0, -3.4)]:
 		_prop("Stool", p, 0, 0.47, true)

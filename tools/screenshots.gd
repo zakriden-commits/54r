@@ -90,6 +90,15 @@ func _ready() -> void:
 	for h in hidden:
 		(h as MeshInstance3D).visible = true
 
+	# Диагностика SSAO
+	for we in house.find_children("*", "WorldEnvironment", true, false):
+		var env := (we as WorldEnvironment).environment
+		if env != null:
+			env.ssao_enabled = false
+			await get_tree().create_timer(0.4).timeout
+			await _shot("04d_kitchen_nossao.png")
+			env.ssao_enabled = true
+
 	var test_light := OmniLight3D.new()
 	test_light.position = Vector3(-4.4, 1.1, -3.0)
 	test_light.light_energy = 6.0
