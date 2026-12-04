@@ -24,15 +24,15 @@ func _ready() -> void:
 	await get_tree().create_timer(1.2).timeout
 	await _shot("02_hallway.png")
 
-	_move_player(Vector3(-2.1, 0.15, 2.3), 168.0, -4.0)
+	_move_player(Vector3(-2.3, 0.15, 1.5), 128.0, -5.0)
 	await get_tree().create_timer(0.8).timeout
 	await _shot("03_living_room.png")
 
-	_move_player(Vector3(-2.6, 0.15, -1.4), 225.0, -6.0)
+	_move_player(Vector3(-2.0, 0.15, -2.3), 92.0, -6.0)
 	await get_tree().create_timer(0.8).timeout
 	await _shot("04_kitchen.png")
 
-	_move_player(Vector3(1.9, 0.15, -2.1), 285.0, -8.0)
+	_move_player(Vector3(2.0, 0.15, -3.3), 268.0, -6.0)
 	await get_tree().create_timer(0.8).timeout
 	await _shot("05_bedroom.png")
 
