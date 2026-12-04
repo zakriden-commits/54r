@@ -78,7 +78,7 @@ func play_sfx(path: String, pitch_variation: float = 0.06, volume_db: float = 0.
 	_sfx_cursor = (_sfx_cursor + 1) % sfx_players.size()
 	p.stream = load(path)
 	p.pitch_scale = clampf(1.0 + randf_range(-pitch_variation, pitch_variation), 0.5, 2.0)
-	p.volume_db = volume_db
+	p.volume_db = volume_db + randf_range(-0.8, 0.8)
 	p.play()
 
 
@@ -88,6 +88,7 @@ func play_sfx_at(path: String, world_pos: Vector3, volume_db: float = 0.0) -> vo
 		return
 	var node := AudioStreamPlayer3D.new()
 	node.stream = load(path)
+	node.bus = "SFX"
 	node.position = world_pos
 	node.volume_db = volume_db
 	node.unit_size = 6.0
