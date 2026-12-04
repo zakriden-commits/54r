@@ -717,7 +717,7 @@ func _build_hud() -> void:
 	_update_notes()
 
 
-func _panel_bg(parent: Control, col: Color = Color(0.015, 0.013, 0.012, 0.965)) -> void:
+func _panel_bg(parent: Control, col: Color = Color(0.015, 0.013, 0.012, 1.0)) -> void:
 	var bg := ColorRect.new()
 	bg.color = col
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1068,7 +1068,7 @@ func _open_tv() -> void:
 	tv_overlay.visible = true
 	var data: Dictionary = GameState.tv_broadcasts[GameState.current_night]
 
-	_panel_bg(tv_overlay, Color(0.015, 0.02, 0.02, 0.975))
+	_panel_bg(tv_overlay, Color(0.015, 0.02, 0.02, 1.0))
 	AudioManager.play_sfx("res://assets/audio/sfx/tv_static.wav", 0.02, -4.0)
 
 	# Полосы помех
@@ -1205,7 +1205,7 @@ func _open_door() -> void:
 		return
 	player.set_locked(true)
 	door_overlay.visible = true
-	_panel_bg(door_overlay, Color(0.012, 0.01, 0.01, 0.975))
+	_panel_bg(door_overlay, Color(0.012, 0.01, 0.01, 1.0))
 
 	var box := HBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_CENTER)
@@ -1414,7 +1414,7 @@ func _open_room_inspection(room_name: String) -> void:
 	_clear(inspect_overlay)
 	player.set_locked(true)
 	inspect_overlay.visible = true
-	_panel_bg(inspect_overlay, Color(0.012, 0.012, 0.014, 0.97))
+	_panel_bg(inspect_overlay, Color(0.012, 0.012, 0.014, 1.0))
 
 	var box := HBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_CENTER)
@@ -1552,7 +1552,7 @@ func _show_result(result: Dictionary) -> void:
 	_clear(result_overlay)
 	player.set_locked(true)
 	result_overlay.visible = true
-	_panel_bg(result_overlay, Color(0.015, 0.016, 0.014, 0.985))
+	_panel_bg(result_overlay, Color(0.015, 0.016, 0.014, 1.0))
 
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_CENTER)
@@ -1596,7 +1596,7 @@ func _show_ending(win: bool) -> void:
 	ending_overlay.visible = true
 	AudioManager.play_music("res://assets/audio/music/ending_theme.wav", 2.0)
 	var result := GameState.last_result
-	_panel_bg(ending_overlay, Color(0.03, 0.035, 0.03, 0.99) if win else Color(0.12, 0.008, 0.008, 0.99))
+	_panel_bg(ending_overlay, Color(0.03, 0.035, 0.03, 1.0) if win else Color(0.12, 0.008, 0.008, 1.0))
 
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_CENTER)

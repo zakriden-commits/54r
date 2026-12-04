@@ -130,5 +130,7 @@ func _shot(name: String) -> void:
 	if img == null:
 		print("SHOT FAILED: ", name)
 		return
+	if img.get_width() > 1280:
+		img.resize(1280, 720, Image.INTERPOLATE_LANCZOS)
 	img.save_png(OUT + name)
 	print("SHOT: ", name, " ", img.get_width(), "x", img.get_height())
