@@ -46,24 +46,37 @@ jobs:
           mkdir -p build/windows
           godot --headless --path . --import --quit || true
 
-      - name: Headless smoke test (menu + house)
+      - name: Headless gameplay self-test
         run: |
           set +e
           rm -f smoke.log
-          echo "=== MAIN MENU ===" >> smoke.log
-          timeout 60 godot --headless --audio-driver Dummy --path . --quit-after 90 res://scenes/MainMenu.tscn >> smoke.log 2>&1
-          echo "=== HOUSE 3D ===" >> smoke.log
-          timeout 90 godot --headless --audio-driver Dummy --path . --quit-after 240 res://scenes/House3D.tscn >> smoke.log 2>&1
-          tail -n 200 smoke.log
-          if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Nonexistent function|Cannot call method|Invalid get index|Attempt to call|Invalid access" smoke.log; then
+          timeout 180 godot --headless --audio-driver Dummy --path . res://tools/SelfTest.tscn > smoke.log 2>&1
+          status=$?
+          tail -n 220 smoke.log
+          if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Nonexistent function|Cannot call method|Invalid get index|Attempt to call|Invalid access|Invalid set index" smoke.log; then
             git config user.name "ci-bot"
             git config user.email "ci@local.invalid"
             git add -f smoke.log
-            git commit -q -m "ci: smoke test errors [ci-log]"
+            git commit -q -m "ci: self-test errors [ci-log]"
             git push -q origin HEAD:${GITHUB_REF_NAME}
-            echo "Runtime errors in smoke test"; exit 1
+            echo "Runtime errors in self-test"; exit 1
           fi
-          echo "Smoke test passed (headless renderer may warn about audio/shader, that is fine)"
+          echo "Self-test exit status: $status"
+
+      - name: Render screenshots (xvfb + OpenGL)
+        continue-on-error: true
+        run: |
+          set +e
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri mesa-vulkan-drivers > /dev/null 2>&1
+          rm -rf shots && mkdir -p shots
+          timeout 240 xvfb-run -a -s "-screen 0 1920x1080x24" godot --path . --rendering-driver opengl3 --resolution 1920x1080 res://tools/Screenshots.tscn > shots.log 2>&1
+          tail -n 60 shots.log
+          ls -la shots | head -20
+          git config user.name "ci-bot"
+          git config user.email "ci@local.invalid"
+          git add -f shots shots.log
+          git commit -q -m "ci: screenshots [ci-log]" || true
+          git push -q origin HEAD:${GITHUB_REF_NAME} || true
 
       - name: Export Windows Desktop (.exe + .pck)
         run: |

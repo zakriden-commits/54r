@@ -1,0 +1,115 @@
+extends Node
+## Делает скриншоты игры (меню, дом, диалог, телевизор, осмотр, лица гостей),
+## чтобы можно было проверить внешний вид без ручного запуска.
+
+const OUT := "res://shots/"
+
+var house: Node
+var menu: Node
+
+
+func _ready() -> void:
+	DirAccess.make_dir_recursive_absolute(OUT)
+	await get_tree().process_frame
+	menu = load("res://scenes/MainMenu.tscn").instantiate()
+	add_child(menu)
+	await get_tree().create_timer(1.2).timeout
+	await _shot("01_menu.png")
+	menu.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	house = load("res://scenes/House3D.tscn").instantiate()
+	add_child(house)
+	await get_tree().create_timer(1.2).timeout
+	await _shot("02_hallway.png")
+
+	_move_player(Vector3(-2.1, 0.15, 2.3), 168.0, -4.0)
+	await get_tree().create_timer(0.8).timeout
+	await _shot("03_living_room.png")
+
+	_move_player(Vector3(-2.6, 0.15, -1.4), 225.0, -6.0)
+	await get_tree().create_timer(0.8).timeout
+	await _shot("04_kitchen.png")
+
+	_move_player(Vector3(1.9, 0.15, -2.1), 285.0, -8.0)
+	await get_tree().create_timer(0.8).timeout
+	await _shot("05_bedroom.png")
+
+	# Телевизор
+	house.player.set_locked(true)
+	house._open_tv()
+	await get_tree().create_timer(2.6).timeout
+	await _shot("06_tv.png")
+	house._close_tv()
+	await get_tree().create_timer(0.6).timeout
+
+	# Дверь
+	_move_player(Vector3(0, 0.15, 4.2), 180.0, -2.0)
+	await get_tree().create_timer(0.4).timeout
+	house._open_door()
+	await get_tree().create_timer(2.8).timeout
+	await _shot("07_door_human.png")
+	house._inspect_door("eyes")
+	await get_tree().create_timer(1.0).timeout
+	await _shot("08_door_eyes.png")
+	house._decide_door(true)
+	await get_tree().create_timer(1.5).timeout
+
+	# Гость в комнате
+	if GameState.room_assignments.has("Гостиная"):
+		_move_player(Vector3(-3.2, 0.15, 2.6), 155.0, -4.0)
+		await get_tree().create_timer(0.4).timeout
+		house._open_room_inspection("Гостиная")
+		await get_tree().create_timer(1.0).timeout
+		await _shot("09_room_guest.png")
+		house.inspect_overlay.visible = false
+		house.player.set_locked(false)
+		await get_tree().create_timer(0.3).timeout
+
+	# Крупные портреты: человек и Нелюдь
+	var rig_script = load("res://scripts/PortraitRig.gd")
+	for gi in [0, 2, 3]:
+		var overlay := ColorRect.new()
+		overlay.color = Color(0.03, 0.03, 0.035, 1.0)
+		overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+		house.hud_layer.add_child(overlay)
+		var rig = rig_script.new()
+		rig.setup(GameState.guests[gi])
+		rig.position = Vector2(704, 200)
+		rig.scale = Vector2(1.0, 1.0)
+		overlay.add_child(rig)
+		var nm := Label.new()
+		nm.text = str(GameState.guests[gi]["name"])
+		nm.position = Vector2(60, 60)
+		nm.add_theme_font_override("font", house.bone_font)
+		nm.add_theme_font_size_override("font_size", 54)
+		nm.add_theme_color_override("font_color", Color(0.85, 0.25, 0.2))
+		overlay.add_child(nm)
+		await get_tree().create_timer(0.7).timeout
+		await _shot("10_face_%d.png" % gi)
+		overlay.queue_free()
+		await get_tree().process_frame
+
+	print("SHOTS: done")
+	get_tree().quit()
+
+
+func _move_player(pos: Vector3, yaw_deg: float, pitch_deg: float) -> void:
+	if house == null or house.player == null:
+		return
+	house.player.position = pos
+	house.player.rotation.y = deg_to_rad(yaw_deg)
+	house.player.yaw_target = house.player.rotation.y
+	house.player.pitch = deg_to_rad(pitch_deg)
+	house.player.camera.rotation.x = house.player.pitch
+
+
+func _shot(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img: Image = get_viewport().get_texture().get_image()
+	if img == null:
+		print("SHOT FAILED: ", name)
+		return
+	img.save_png(OUT + name)
+	print("SHOT: ", name, " ", img.get_width(), "x", img.get_height())
