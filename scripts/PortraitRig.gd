@@ -142,7 +142,7 @@ func _draw() -> void:
 	var hair: Color = look.get("hair", Color(0.1, 0.08, 0.07))
 	var coat: Color = look.get("coat", Color(0.18, 0.2, 0.22))
 	var eye_col: Color = look.get("eye", Color(0.3, 0.42, 0.36))
-	var skirt := look.get("hair_style", "short")
+	var skirt: String = str(look.get("hair_style", "short"))
 	var beard := bool(look.get("beard", false))
 	var hood := bool(look.get("hood", false))
 

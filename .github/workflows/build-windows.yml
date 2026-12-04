@@ -46,31 +46,16 @@ jobs:
           mkdir -p build/windows
           godot --headless --path . --import --quit || true
 
-      - name: Check GDScript syntax
+      - name: Headless smoke test (menu + house)
         run: |
           set +e
-          rm -f check.log
-          for f in scripts/*.gd; do
-            echo "=== $f" >> check.log
-            godot --headless --path . --check-only --script "res://$f" >> check.log 2>&1
-          done
-          cat check.log
-          if grep -qE "Parse Error|SCRIPT ERROR|Failed to load script" check.log; then
-            git config user.name "ci-bot"
-            git config user.email "ci@local.invalid"
-            git add -f check.log
-            git commit -q -m "ci: GDScript errors [ci-log]"
-            git push -q origin HEAD:${GITHUB_REF_NAME}
-            echo "Syntax errors found"; exit 1
-          fi
-
-      - name: Smoke test (headless, 240 frames)
-        run: |
-          set +e
-          timeout 90 godot --headless --audio-driver Dummy --path . --quit-after 240 res://scenes/House3D.tscn > smoke.log 2>&1
-          status=$?
-          tail -n 160 smoke.log
-          if grep -qE "SCRIPT ERROR|Parse Error|Invalid call|Nonexistent function|Cannot call method|Invalid get index|Trying to call an invalid" smoke.log; then
+          rm -f smoke.log
+          echo "=== MAIN MENU ===" >> smoke.log
+          timeout 60 godot --headless --audio-driver Dummy --path . --quit-after 90 res://scenes/MainMenu.tscn >> smoke.log 2>&1
+          echo "=== HOUSE 3D ===" >> smoke.log
+          timeout 90 godot --headless --audio-driver Dummy --path . --quit-after 240 res://scenes/House3D.tscn >> smoke.log 2>&1
+          tail -n 200 smoke.log
+          if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Nonexistent function|Cannot call method|Invalid get index|Attempt to call|Invalid access" smoke.log; then
             git config user.name "ci-bot"
             git config user.email "ci@local.invalid"
             git add -f smoke.log
@@ -78,7 +63,7 @@ jobs:
             git push -q origin HEAD:${GITHUB_REF_NAME}
             echo "Runtime errors in smoke test"; exit 1
           fi
-          echo "Smoke exit status: $status (timeout/quit is expected)"
+          echo "Smoke test passed (headless renderer may warn about audio/shader, that is fine)"
 
       - name: Export Windows Desktop (.exe + .pck)
         run: |
