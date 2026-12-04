@@ -13,6 +13,13 @@ func _ready() -> void:
 	house = packed.instantiate()
 	add_child(house)
 	print("SELFTEST: house ready")
+	for mi in house.find_children("*", "MeshInstance3D", true, false):
+		var nn := mi as MeshInstance3D
+		if nn == null or nn.mesh == null:
+			continue
+		var a: AABB = nn.global_transform * nn.get_aabb()
+		if a.size.y < 0.5 and a.size.x * a.size.z > 6.0 and a.get_center().y < 1.2:
+			print("BIGFLAT ", nn.name, " aabb=", a)
 
 
 func _process(_delta: float) -> void:
