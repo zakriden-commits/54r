@@ -96,7 +96,7 @@ func _build_environment() -> void:
 	e.background_color = Color(0.008, 0.009, 0.013)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.16, 0.17, 0.22)
-	e.ambient_light_energy = 0.26
+	e.ambient_light_energy = 0.33
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.02, 0.022, 0.03)
 	e.fog_density = 0.018
@@ -503,7 +503,7 @@ func _add_lamp(pos: Vector3, col: Color, energy: float, light_range: float, with
 	l.light_color = col
 	l.light_energy = energy
 	l.omni_range = light_range
-	l.omni_attenuation = 1.4
+	l.omni_attenuation = 1.0
 	l.shadow_enabled = with_shadow
 	l.light_specular = 0.4
 	add_child(l)
