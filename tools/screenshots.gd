@@ -24,63 +24,17 @@ func _ready() -> void:
 	await get_tree().create_timer(1.2).timeout
 	await _shot("02_hallway.png")
 
+	_move_player(Vector3(-2.3, 0.15, 1.5), 128.0, -5.0)
+	await get_tree().create_timer(0.8).timeout
+	await _shot("03_living_room.png")
+
+	_move_player(Vector3(-4.4, 0.15, 1.9), 246.0, -4.0)
+	await get_tree().create_timer(0.8).timeout
+	await _shot("03b_tv_corner.png")
+
 	_move_player(Vector3(-2.0, 0.15, -2.3), 92.0, -6.0)
 	await get_tree().create_timer(0.8).timeout
 	await _shot("04_kitchen.png")
-
-	# Тест освещения кухни: яркая лампа у пола + дамп всех источников
-	var lights_dump := PackedStringArray()
-	for ln in house.find_children("*", "OmniLight3D", true, false):
-		var ol := ln as OmniLight3D
-		if ol != null:
-			lights_dump.append("LIGHT %s pos=%s energy=%.2f range=%.1f shadow=%s" % [ol.name, str(ol.position), ol.light_energy, ol.omni_range, str(ol.shadow_enabled)])
-	var lf := FileAccess.open("res://shots/debug_lights.txt", FileAccess.WRITE)
-	if lf != null:
-		lf.store_string("\n".join(lights_dump))
-		lf.close()
-	# Дамп ВСЕХ крупных мешей + тест: скрыть их все
-	var kdump := PackedStringArray()
-	var hidden: Array = []
-	for mi in house.find_children("*", "MeshInstance3D", true, false):
-		var nn2 := mi as MeshInstance3D
-		if nn2 == null or nn2.mesh == null:
-			continue
-		var ab: AABB = nn2.global_transform * nn2.get_aabb()
-		if ab.size.x * ab.size.z > 5.0:
-			var mat2 := nn2.material_override as StandardMaterial3D
-			var info := "-"
-			if mat2 != null:
-				info = "albedo=%s rough=%.2f metal=%.2f tex=%s" % [str(mat2.albedo_color), mat2.roughness, mat2.metallic, str(mat2.albedo_texture)]
-			kdump.append("%s %s %s parent=%s" % [nn2.name, str(ab), info, nn2.get_parent().name])
-			hidden.append(nn2)
-	var kf := FileAccess.open("res://shots/debug_kitchen_meshes.txt", FileAccess.WRITE)
-	if kf != null:
-		kf.store_string("\n".join(kdump))
-		kf.close()
-	for h in hidden:
-		(h as MeshInstance3D).visible = false
-	await get_tree().create_timer(0.4).timeout
-	await _shot("04c_kitchen_nobigmeshes.png")
-	for h in hidden:
-		(h as MeshInstance3D).visible = true
-
-	# Диагностика SSAO
-	for we in house.find_children("*", "WorldEnvironment", true, false):
-		var env := (we as WorldEnvironment).environment
-		if env != null:
-			env.ssao_enabled = false
-			await get_tree().create_timer(0.4).timeout
-			await _shot("04d_kitchen_nossao.png")
-			env.ssao_enabled = true
-
-	var test_light := OmniLight3D.new()
-	test_light.position = Vector3(-4.4, 1.1, -3.0)
-	test_light.light_energy = 6.0
-	test_light.omni_range = 9.0
-	test_light.shadow_enabled = false
-	house.add_child(test_light)
-	await get_tree().create_timer(0.5).timeout
-	test_light.queue_free()
 
 	_move_player(Vector3(2.0, 0.15, -3.3), 268.0, -6.0)
 	await get_tree().create_timer(0.8).timeout
