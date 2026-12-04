@@ -67,6 +67,25 @@ func _ready() -> void:
 		house.player.set_locked(false)
 		await get_tree().create_timer(0.3).timeout
 
+	# Дверь с Нелюдем (Виктор)
+	GameState.current_night = 2
+	GameState.phase = GameState.Phase.DOOR_KNOCK
+	GameState.active_door_guest_index = 2
+	house._knocked_guest = 2
+	house._open_door()
+	await get_tree().create_timer(2.4).timeout
+	await _shot("09b_door_monster.png")
+	house._inspect_door("eyes")
+	await get_tree().create_timer(0.9).timeout
+	await _shot("09c_door_monster_eyes.png")
+	house.dialog_token += 1
+	house.door_rig = null
+	house.door_overlay.visible = false
+	house.player.set_locked(false)
+	GameState.current_night = 1
+	GameState.phase = GameState.Phase.ROOM_CHECK
+	await get_tree().create_timer(0.4).timeout
+
 	# Крупные портреты: человек и Нелюдь
 	var rig_script = load("res://scripts/PortraitRig.gd")
 	for gi in [0, 2, 3]:

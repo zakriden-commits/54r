@@ -95,7 +95,7 @@ func _build_environment() -> void:
 	e.background_color = Color(0.008, 0.009, 0.013)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.16, 0.17, 0.22)
-	e.ambient_light_energy = 0.32
+	e.ambient_light_energy = 0.26
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.02, 0.022, 0.03)
 	e.fog_density = 0.018
@@ -133,7 +133,7 @@ func _mat(tex_path: String, uv: Vector3 = Vector3(1, 1, 1), rough: float = 0.9) 
 	if ResourceLoader.exists(base + "_normal.png"):
 		m.normal_enabled = true
 		m.normal_texture = load(base + "_normal.png")
-		m.normal_scale = 0.6
+		m.normal_scale = 0.3
 	if ResourceLoader.exists(base + "_roughness.png"):
 		m.roughness_texture = load(base + "_roughness.png")
 	m.uv1_scale = uv
@@ -208,7 +208,7 @@ func _cyl(pos: Vector3, radius: float, height: float, mat: Material) -> MeshInst
 # ==================================================================
 
 func _build_house() -> void:
-	var wall := _mat("res://assets/textures/wallpaper.png", Vector3(6, 3, 1), 0.94)
+	var wall := _mat("res://assets/textures/wallpaper.png", Vector3(3, 2, 1), 0.96)
 	var floor_mat := _mat("res://assets/textures/floor_wood.png", Vector3(4, 4, 1), 0.72)
 	var ceil_mat := _mat("res://assets/textures/ceiling_plaster.png", Vector3(4, 4, 1), 0.97)
 	var trim := _flat(Color(0.16, 0.12, 0.09), 0.65)
@@ -261,11 +261,11 @@ func _build_house() -> void:
 		_decor(Vector3(x, 2.88, 0), Vector3(0.08, 0.12, 11.7), trim)
 
 	# Лампы
-	_add_lamp(Vector3(0, 2.82, 3.0), Color(1.0, 0.78, 0.5), 2.0, 7.0, true)     # коридор
-	_add_lamp(Vector3(-4.2, 2.82, 3.6), Color(1.0, 0.72, 0.42), 2.3, 9.0, true)  # гостиная
-	_add_lamp(Vector3(-4.4, 2.82, -2.6), Color(1.0, 0.92, 0.72), 1.8, 8.0, false) # кухня
-	_add_lamp(Vector3(4.6, 2.82, -3.4), Color(1.0, 0.62, 0.42), 1.6, 8.0, false)  # спальня
-	_add_lamp(Vector3(4.0, 2.82, 3.6), Color(0.62, 0.55, 0.85), 1.3, 6.5, false)  # детская
+	_add_lamp(Vector3(0, 2.82, 3.0), Color(1.0, 0.86, 0.68), 1.7, 7.0, true)     # коридор
+	_add_lamp(Vector3(-4.2, 2.82, 3.6), Color(1.0, 0.82, 0.6), 1.9, 9.0, true)  # гостиная
+	_add_lamp(Vector3(-4.4, 2.82, -2.6), Color(1.0, 0.95, 0.85), 1.6, 8.0, false) # кухня
+	_add_lamp(Vector3(4.6, 2.82, -3.4), Color(1.0, 0.76, 0.58), 1.5, 8.0, false)  # спальня
+	_add_lamp(Vector3(4.0, 2.82, 3.6), Color(0.66, 0.62, 0.9), 0.9, 6.0, false)  # детская
 
 
 func _door_frame(pos: Vector3, size: Vector2, vertical: bool) -> void:

@@ -40,10 +40,10 @@ func _ready() -> void:
 	add_child(camera)
 
 	flashlight = SpotLight3D.new()
-	flashlight.light_energy = 3.4
+	flashlight.light_energy = 2.2
 	flashlight.light_color = Color(1.0, 0.94, 0.82)
-	flashlight.spot_range = 16.0
-	flashlight.spot_angle = 33.0
+	flashlight.spot_range = 13.0
+	flashlight.spot_angle = 31.0
 	flashlight.spot_angle_attenuation = 1.3
 	flashlight.shadow_enabled = true
 	flashlight.position = Vector3(0.16, -0.1, 0)

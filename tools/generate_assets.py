@@ -75,26 +75,29 @@ def wall_plaster_fn(x, y, w, h, base):
 
 
 def floor_wood_fn(x, y, w, h, base):
-    # Dark worn wooden floorboards
+    # Тёмный затёртый паркет
     plank_h = 32
     plank_idx = y // plank_h
     seam_y = (y % plank_h) < 2
     seam_x = ((x + plank_idx * 97) % 128) < 2
-    grain = int(10 * math.sin((x + plank_idx * 31) * 0.08 + math.sin(y * 0.25)))
-    noise = ((x * 127 + y * 311) & 7) - 3
+    grain = int(5 * math.sin((x + plank_idx * 31) * 0.021 + math.sin(y * 0.08)))
+    noise = (((x * 127 + y * 311) & 7) - 3)
     if seam_y or seam_x:
-        return base[0] - 28, base[1] - 24, base[2] - 20
+        return base[0] - 22, base[1] - 19, base[2] - 16
     return base[0] + grain + noise, base[1] + grain + noise - 2, base[2] + grain // 2
 
 
 def door_wood_fn(x, y, w, h, base):
-    # Heavy scratched dark wooden front door with panel grooves
-    grain = int(12 * math.sin(x * 0.18 + math.sin(y * 0.05) * 2.0))
-    border = x < 16 or x > w - 16 or y < 16 or y > h - 16
-    panel = (36 < x < w - 36) and (36 < y < h - 36)
-    d = -18 if border else (8 if panel else 0)
-    noise = ((x * 911 + y * 353) & 7) - 3
-    return base[0] + grain + d + noise, base[1] + grain + d + noise, base[2] + grain // 2 + d
+    # Тяжёлая деревянная дверь: тонкая текстура, панели, царапины
+    grain = int(5 * math.sin(x * 0.035 + math.sin(y * 0.012) * 1.4))
+    border = x < 14 or x > w - 14 or y < 14 or y > h - 14
+    panel = (40 < x < w - 40) and (40 < y < h - 40)
+    d = -14 if border else (6 if panel else 0)
+    noise = (((x * 977 + y * 353) & 7) - 3)
+    scratch = 0
+    if (x * 7 + y * 13) % 9701 < 3:
+        scratch = -14
+    return base[0] + grain + d + noise + scratch, base[1] + grain + d + noise + scratch, base[2] + grain // 2 + d
 
 
 def kitchen_tile_fn(x, y, w, h, base):
@@ -117,21 +120,15 @@ def ceiling_fn(x, y, w, h, base):
 
 
 def wallpaper_fn(x, y, w, h, base):
-    # Старые обои: вертикальная полоса + блёклый растительный орнамент + грязь
-    sx = x % 96
-    stripe = 9 if sx < 48 else -3
-    dx = (x % 128) - 64
-    dy = (y % 160) - 80
-    d = abs(dx) * 0.85 + abs(dy) * 0.55
-    motif = 0
-    if 30 < d < 40:
-        motif = 13
-    elif d < 9:
-        motif = 7
-    grime = int(16 * math.sin(x * 0.017) * math.cos(y * 0.011)) + int(8 * math.sin(y * 0.061))
-    noise = ((((x * 397 + y * 683) ^ (x // 3)) & 9)) - 4
-    v = stripe + motif + grime + noise
-    return base[0] + v, base[1] + int(v * 0.92), base[2] + int(v * 0.78)
+    # Старая краска на стене: почти однотонная, с редкими полосами и потёками
+    sx = x % 192
+    stripe = 4 if sx < 96 else -3
+    n = (((x * 2654435761) ^ (y * 40503)) & 255) / 255.0
+    grain = int((n - 0.5) * 13)
+    stain = int(8 * math.sin(x * 0.0063) * math.cos(y * 0.0041)) + int(5 * math.sin(y * 0.019))
+    streak = int(5 * math.sin(x * 0.27) * abs(math.sin(y * 0.0045)))
+    v = stripe + grain + stain + streak
+    return base[0] + v, base[1] + v, base[2] + int(v * 0.92)
 
 
 def carpet_fn(x, y, w, h, base):
@@ -206,10 +203,12 @@ def gen_stereo_horror_track(path: str, dur: float, mode: str = "lobby") -> None:
 
 
 def normal_map_fn(x, y, w, h, base):
-    # Subtle PBR normal map perturbation
-    dx = int(28 * math.sin(x * 0.12 + math.cos(y * 0.08)))
-    dy = int(28 * math.cos(y * 0.12 + math.sin(x * 0.08)))
-    return 128 + dx, 128 + dy, 245
+    # Мелкая зернистость поверхности (без крупных волн и муара)
+    h1 = ((x * 73856093) ^ (y * 19349663)) & 255
+    h2 = ((x * 83492791) ^ (y * 26703413)) & 255
+    dx = int((h1 - 128) / 255.0 * 16)
+    dy = int((h2 - 128) / 255.0 * 16)
+    return 128 + dx, 128 + dy, 250
 
 
 def roughness_map_fn(x, y, w, h, base):

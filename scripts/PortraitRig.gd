@@ -1,9 +1,11 @@
 extends Node2D
-## Полностью процедурный "картонный" персонаж: рисуется кодом и анимируется в реальном времени.
-## Никаких фотографий: у гостя настоящие глаза, веки, брови и челюсть, которые двигаются.
+## Процедурный «картонный» персонаж: тушь, бумага, грубая штриховка.
+## Рисуется кодом и живёт в реальном времени: дышит, моргает, говорит, дёргается.
 
 const CW := 512.0
 const CH := 680.0
+const INK := Color(0.07, 0.055, 0.045)
+const PAPER := Color(0.58, 0.53, 0.40)
 
 var guest: Dictionary = {}
 var look: Dictionary = {}
@@ -30,6 +32,7 @@ var mouth_talk_phase: float = 0.0
 var rng := RandomNumberGenerator.new()
 var specks: Array = []
 var beard_strands: Array = []
+var hatch: Array = []
 
 var corrupt: float = 0.0
 var age: float = 0.0
@@ -44,17 +47,21 @@ func setup(g: Dictionary) -> void:
 	age = float(g.get("age_look", 0.0))
 	fear = float(g.get("fear", 0.0))
 	frozen_eyes = corrupt > 0.55
+	expression = str(g.get("expression", "idle"))
 	rng.seed = int(g.get("seed", 7))
 	specks.clear()
-	for i in range(90):
-		specks.append([Vector2(rng.randf_range(20, CW - 20), rng.randf_range(30, CH - 20)),
-			rng.randf_range(0.6, 2.2), rng.randf_range(0.02, 0.09)])
+	for i in range(150):
+		specks.append([Vector2(rng.randf_range(10, CW - 10), rng.randf_range(10, CH - 10)),
+			rng.randf_range(0.5, 2.4), rng.randf_range(0.015, 0.075)])
 	beard_strands.clear()
-	for i in range(46):
-		beard_strands.append(Vector4(rng.randf_range(-0.85, 0.85), rng.randf_range(60, 180),
-			rng.randf_range(-3, 3), rng.randf_range(6, 16)))
-	blink_timer = 1.5 if frozen_eyes else rng.randf_range(2.0, 4.5)
-	expression = str(g.get("expression", "idle"))
+	for i in range(60):
+		beard_strands.append(Vector4(rng.randf_range(-0.9, 0.9), rng.randf_range(-0.2, 0.55),
+			rng.randf_range(-4, 4), rng.randf_range(8, 22)))
+	hatch.clear()
+	for i in range(34):
+		hatch.append(Vector4(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.6, 0.9),
+			rng.randf_range(6, 26), rng.randf_range(-0.5, 0.5)))
+	blink_timer = 1.4 if frozen_eyes else rng.randf_range(2.0, 4.5)
 	set_process(true)
 	queue_redraw()
 
@@ -75,24 +82,19 @@ func _process(delta: float) -> void:
 	t += delta
 	breath = sin(t * 2.1) * 0.5 + 0.5
 
-	# --- дыхание и мелкая дрожь (человек дрожит, Нелюдь стоит как манекен) ---
 	tremble = lerpf(tremble, fear if corrupt < 0.5 else 0.0, delta * 3.0)
 	jitter = Vector2(
-		sin(t * 37.0) * tremble * 1.6 + (sin(t * 91.0) * 0.8 if corrupt > 0.7 else 0.0),
-		cos(t * 43.0) * tremble * 1.1
+		sin(t * 37.0) * tremble * 1.4 + (sin(t * 91.0) * 0.7 if corrupt > 0.7 else 0.0),
+		cos(t * 43.0) * tremble * 1.0
 	)
 
-	# --- моргание ---
 	if blinking:
 		blink_t += delta / 0.17
 		blink_amount = 1.0 - sin(clampf(blink_t, 0.0, 1.0) * PI)
 		if blink_t >= 1.0:
 			blinking = false
 			blink_amount = 1.0
-			if frozen_eyes:
-				blink_timer = rng.randf_range(9.0, 17.0)
-			else:
-				blink_timer = rng.randf_range(2.2, 5.4)
+			blink_timer = rng.randf_range(9.0, 17.0) if frozen_eyes else rng.randf_range(2.2, 5.4)
 	else:
 		blink_timer -= delta
 		if blink_timer <= 0.0:
@@ -103,16 +105,14 @@ func _process(delta: float) -> void:
 				blinking = false
 				blink_timer = rng.randf_range(9.0, 17.0)
 
-	# --- взгляд бегает ---
 	look_timer -= delta
 	if look_timer <= 0.0:
-		look_timer = rng.randf_range(0.7, 2.6)
+		look_timer = rng.randf_range(0.7, 2.8)
 		look_target = Vector2(rng.randf_range(-1, 1), rng.randf_range(-0.6, 0.6))
 		if expression == "scared":
 			look_target = Vector2(rng.randf_range(-1, 1), -0.2)
 	look_dir = look_dir.lerp(look_target, delta * 3.5)
 
-	# --- речь: двигается челюсть и язык ---
 	if speaking:
 		mouth_talk_phase += delta * 9.0
 		var amp := 0.55 + 0.45 * sin(mouth_talk_phase * 1.7)
@@ -122,259 +122,320 @@ func _process(delta: float) -> void:
 		mouth_open = lerpf(mouth_open, 0.0, delta * 10.0)
 		mouth_talk_phase = 0.0
 
-	# --- жуткий тик Нелюдя ---
-	if corrupt > 0.5:
-		twitch = maxf(0.0, sin(t * 1.7) - 0.965) * 18.0
-	else:
-		twitch = 0.0
+	twitch = maxf(0.0, sin(t * 1.7) - 0.965) * 16.0 if corrupt > 0.5 else 0.0
 	expr_amount = maxf(0.0, expr_amount - delta * 0.5)
 	shock = maxf(0.0, shock - delta * 0.6)
-
 	queue_redraw()
 
 
+# ================================================================== DRAW
+
 func _draw() -> void:
 	var cx := CW * 0.5
-	var bob := sin(t * 2.1) * 2.0
-	var base := Vector2(jitter.x, jitter.y + bob)
+	var bob := sin(t * 2.1) * 2.2
+	var off := Vector2(jitter.x, jitter.y + bob)
 
-	var skin: Color = look.get("skin", Color(0.76, 0.62, 0.52))
-	var hair: Color = look.get("hair", Color(0.1, 0.08, 0.07))
-	var coat: Color = look.get("coat", Color(0.18, 0.2, 0.22))
-	var eye_col: Color = look.get("eye", Color(0.3, 0.42, 0.36))
-	var skirt: String = str(look.get("hair_style", "short"))
+	var skin: Color = look.get("skin", Color(0.62, 0.53, 0.45))
+	var hair: Color = look.get("hair", Color(0.13, 0.10, 0.08))
+	var coat: Color = look.get("coat", Color(0.16, 0.17, 0.16))
+	var eye_col: Color = look.get("eye", Color(0.30, 0.35, 0.28))
+	var style: String = str(look.get("hair_style", "short"))
 	var beard := bool(look.get("beard", false))
 	var hood := bool(look.get("hood", false))
+	var fw: float = 118.0 * float(look.get("face_width", 1.0))
+	var hc := Vector2(cx, 296.0) + off
+	var fh := 152.0
 
-	var edge := Color(0.86, 0.82, 0.68)
+	# --- картонная подложка: тень + обрез ---
+	_body_polygon(cx, off + Vector2(10, 14), 1.0, Color(0, 0, 0, 0.34), coat)
+	_head_silhouette(hc + Vector2(10, 14), fw, fh, Color(0, 0, 0, 0.34), style)
+	_body_polygon(cx, off, 1.04, PAPER, coat)
+	_head_silhouette(hc, fw + 5, fh + 5, PAPER, style)
 
-	# Дрожащий силуэт-подложка (эффект картонного выреза)
-	_draw_body(cx, base + Vector2(9, 13), Vector2.ONE, Color(0, 0, 0, 0.34), coat, skin, hood)
-	# Картонный край
-	_draw_body(cx, base, Vector2(1.028, 1.014), edge, coat.lightened(0.12), skin.lightened(0.1), hood)
-	# Сам персонаж
-	_draw_body(cx, base, Vector2.ONE, Color(0, 0, 0, 0), coat, skin, hood)
-	_draw_head(cx, base, skin, hair, eye_col, skirt, beard, hood)
-
-
-# ------------------------------------------------------------------ тело
-
-func _draw_body(cx: float, off: Vector2, sc: Vector2, edge_col: Color, coat: Color, skin: Color, hood: bool) -> void:
-	var shoulder_y := 470.0
-	var w := 190.0 * sc.x
-	var pts := PackedVector2Array([
-		Vector2(cx - 60 * sc.x, shoulder_y - 20 * sc.y),
-		Vector2(cx - w, shoulder_y + 90 * sc.y),
-		Vector2(cx - w - 26 * sc.x, CH + 20),
-		Vector2(cx + w + 26 * sc.x, CH + 20),
-		Vector2(cx + w, shoulder_y + 90 * sc.y),
-		Vector2(cx + 60 * sc.x, shoulder_y - 20 * sc.y),
-	])
-	for i in range(pts.size()):
-		pts[i] += off
-	draw_colored_polygon(pts, edge_col if edge_col.a > 0.0 else coat)
-
-	if edge_col.a == 0.0:
-		# воротник, лацканы, пуговицы — объём одежды
-		var collar := PackedVector2Array([
-			Vector2(cx - 62, shoulder_y - 26) + off,
-			Vector2(cx, shoulder_y + 52) + off,
-			Vector2(cx + 62, shoulder_y - 26) + off,
-			Vector2(cx + 26, shoulder_y - 6) + off,
-			Vector2(cx, shoulder_y + 22) + off,
-			Vector2(cx - 26, shoulder_y - 6) + off,
-		])
-		draw_colored_polygon(collar, coat.darkened(0.35))
-		draw_line(Vector2(cx, shoulder_y + 52) + off, Vector2(cx, CH) + off, coat.darkened(0.45), 3.0)
-		for i in range(3):
-			draw_circle(Vector2(cx + 34, shoulder_y + 110 + i * 62) + off, 5.0, coat.lightened(0.25))
-		# складки ткани
-		for i in range(4):
-			var sx := cx - 150 + i * 100
-			draw_line(Vector2(sx, shoulder_y + 150) + off, Vector2(sx + 26, CH) + off, coat.darkened(0.28), 2.0)
-
-
-# ------------------------------------------------------------------ голова
-
-func _draw_head(cx: float, off: Vector2, skin: Color, hair: Color, eye_col: Color, style: String, beard: bool, hood: bool) -> void:
-	var hc := Vector2(cx, 300.0) + off
-	var fw: float = 152.0 * float(look.get("face_width", 1.0))
-	var fh := 178.0
-
-	# шея
-	_ell(hc + Vector2(0, 168), Vector2(52, 62), skin.darkened(0.22))
-
-	# волосы сзади
+	# --- волосы сзади (только плечи/затылок, не подбородок) ---
 	if style == "long":
-		_ell(hc + Vector2(0, 90), Vector2(fw + 34, fh + 120), hair)
-	if hood:
-		_ell(hc + Vector2(0, 6), Vector2(fw + 52, fh + 54), Color(0.13, 0.14, 0.16))
-		_ell(hc + Vector2(0, 10), Vector2(fw + 34, fh + 30), Color(0.2, 0.21, 0.24))
+		var hx := fw + 26
+		var back := PackedVector2Array([
+			hc + Vector2(-hx, -140), hc + Vector2(-hx - 16, 40),
+			hc + Vector2(-hx - 4, 240), hc + Vector2(-hx + 34, 250),
+			hc + Vector2(-fw * 0.55, 170), hc + Vector2(-fw * 0.55, -120),
+		])
+		draw_colored_polygon(back, hair.darkened(0.15))
+		var back_r := PackedVector2Array()
+		for p in back:
+			back_r.append(Vector2(CW - p.x, p.y))
+		draw_colored_polygon(back_r, hair.darkened(0.15))
+		draw_polyline(_closed(back), INK, 2.5)
+		draw_polyline(_closed(back_r), INK, 2.5)
 
-	# уши
-	_ell(hc + Vector2(-fw - 4, 12), Vector2(20, 34), skin.darkened(0.1))
-	_ell(hc + Vector2(fw + 4, 12), Vector2(20, 34), skin.darkened(0.1))
+	# --- шея ---
+	var neck := PackedVector2Array([
+		hc + Vector2(-44, 118), hc + Vector2(-52, 196),
+		hc + Vector2(52, 196), hc + Vector2(44, 118),
+	])
+	draw_colored_polygon(neck, skin.darkened(0.18))
+	draw_polyline(_closed(neck), INK, 2.5)
 
-	# лицо
-	var face_pts := _head_polygon(hc, fw, fh)
-	draw_colored_polygon(face_pts, skin)
-	# тень скул
-	_ell(hc + Vector2(-fw * 0.55, 40), Vector2(40, 62), skin.darkened(0.14))
-	_ell(hc + Vector2(fw * 0.55, 40), Vector2(40, 62), skin.darkened(0.14))
+	# --- тело ---
+	_body_polygon(cx, off, 1.0, coat, coat)
 
-	# морщины (старик)
-	if age > 0.35:
-		for i in range(3):
-			var y := -46.0 + i * 13.0
-			draw_line(hc + Vector2(-fw * 0.88, y), hc + Vector2(-fw * 0.5, y - 6), skin.darkened(0.3), 2.0)
-			draw_line(hc + Vector2(fw * 0.5, y - 6), hc + Vector2(fw * 0.88, y), skin.darkened(0.3), 2.0)
-		draw_line(hc + Vector2(-22, 96), hc + Vector2(-34, 118), skin.darkened(0.32), 2.5)
-		draw_line(hc + Vector2(22, 96), hc + Vector2(34, 118), skin.darkened(0.32), 2.5)
+	# --- уши ---
+	_ell(hc + Vector2(-fw - 2, 18), Vector2(17, 30), skin.darkened(0.08))
+	_ell(hc + Vector2(-fw - 3, 18), Vector2(8, 18), skin.darkened(0.3))
+	_ell(hc + Vector2(fw + 2, 18), Vector2(17, 30), skin.darkened(0.08))
+	_ell(hc + Vector2(fw + 3, 18), Vector2(8, 18), skin.darkened(0.3))
 
-	var eye_y := -16.0
-	if expression == "scared":
-		eye_y -= 4.0
-	var eye_dx := fw * 0.44
+	# --- лицо ---
+	var face := _head_polygon(hc, fw, fh)
+	draw_colored_polygon(face, skin)
+	# тени скул и висков
+	_ell(hc + Vector2(-fw * 0.62, 34), Vector2(34, 54), skin.darkened(0.16))
+	_ell(hc + Vector2(fw * 0.62, 34), Vector2(34, 54), skin.darkened(0.16))
+	_ell(hc + Vector2(0, -fh * 0.72), Vector2(fw * 0.9, 34), skin.darkened(0.12))
+	# тень под челюстью
+	_ell(hc + Vector2(0, fh * 0.82), Vector2(fw * 0.62, 26), skin.darkened(0.3))
+
+	# штриховка (тушь)
+	for h in hatch:
+		var v4: Vector4 = h
+		var px := fw * v4.x * 0.92
+		var py := 30.0 + v4.y * 100.0
+		if absf(px) < fw * 0.75:
+			draw_line(hc + Vector2(px, py), hc + Vector2(px + v4.z, py + v4.w * 10.0), Color(INK.r, INK.g, INK.b, 0.28), 1.4)
+
+	var eye_dx := fw * 0.45
+	var eye_y := -12.0 + (-3.0 if expression == "scared" else 0.0)
 
 	# брови
-	var brow_y := eye_y - 34.0
-	var brow_lift := 8.0 * expr_amount if expression == "scared" else 0.0
-	var brow_ang := 0.28 if expression == "angry" else (-0.14 if expression == "scared" else 0.0)
-	draw_line(hc + Vector2(-eye_dx - 40, brow_y + 6 - brow_lift), hc + Vector2(-eye_dx + 38, brow_y - 4 + brow_lift - brow_ang * 30), hair.darkened(0.05), 9.0)
-	draw_line(hc + Vector2(eye_dx - 38, brow_y - 4 + brow_lift - brow_ang * 30), hc + Vector2(eye_dx + 40, brow_y + 6 - brow_lift), hair.darkened(0.05), 9.0)
+	var brow_y := eye_y - 30.0
+	var lift := 7.0 * expr_amount if expression == "scared" else 0.0
+	var ang := 0.22 if expression == "angry" else (-0.12 if expression == "scared" else 0.0)
+	draw_line(hc + Vector2(-eye_dx - 34, brow_y + 5 - lift), hc + Vector2(-eye_dx + 30, brow_y - 3 + lift - ang * 26), hair, 8.0)
+	draw_line(hc + Vector2(eye_dx - 32, brow_y - 3 + lift - ang * 26), hc + Vector2(eye_dx + 32, brow_y + 5 - lift), hair, 8.0)
 
 	# глаза
-	_draw_eye(hc + Vector2(-eye_dx, eye_y), 48.0, 27.0, eye_col, true)
-	_draw_eye(hc + Vector2(eye_dx, eye_y), 48.0, 27.0, eye_col, false)
+	_draw_eye(hc + Vector2(-eye_dx, eye_y) + Vector2(twitch * 0.5, 0), 32.0, 18.0, eye_col, true)
+	_draw_eye(hc + Vector2(eye_dx, eye_y), 32.0, 18.0, eye_col, false)
 
 	# нос
-	draw_line(hc + Vector2(0, -4), hc + Vector2(-9, 54), skin.darkened(0.3), 3.0)
-	draw_line(hc + Vector2(0, -4), hc + Vector2(6, 52), skin.darkened(0.18), 2.0)
-	_ell(hc + Vector2(0, 58), Vector2(19, 12), skin.darkened(0.2))
-	draw_circle(hc + Vector2(-7, 58), 3.4, skin.darkened(0.55))
-	draw_circle(hc + Vector2(7, 58), 3.4, skin.darkened(0.55))
+	draw_line(hc + Vector2(-2, -2), hc + Vector2(-10, 44), skin.darkened(0.34), 3.0)
+	draw_line(hc + Vector2(14, 40), hc + Vector2(2, 48), skin.darkened(0.22), 2.0)
+	_ell(hc + Vector2(1, 50), Vector2(17, 10), skin.darkened(0.18))
+	_ell(hc + Vector2(-8, 50), Vector2(4, 3), INK)
+	_ell(hc + Vector2(9, 50), Vector2(4, 3), INK)
 
 	# рот
-	_draw_mouth(hc + Vector2(0, 104), skin)
+	_draw_mouth(hc + Vector2(0, 94), skin)
 
 	# борода
 	if beard:
 		var bpts := PackedVector2Array()
-		for i in range(19):
-			var a := PI * float(i) / 18.0
-			bpts.append(hc + Vector2(cos(a) * (fw * 0.94), 40 + sin(a) * 150))
-		bpts.append(hc + Vector2(fw * 0.5, 30))
-		bpts.append(hc + Vector2(-fw * 0.5, 30))
-		draw_colored_polygon(bpts, Color(0.44, 0.43, 0.4))
+		for i in range(21):
+			var a := PI * float(i) / 20.0
+			bpts.append(hc + Vector2(cos(a) * fw * 0.93, 26 + sin(a) * 132))
+		bpts.append(hc + Vector2(fw * 0.42, 16))
+		bpts.append(hc + Vector2(-fw * 0.42, 16))
+		draw_colored_polygon(bpts, Color(0.40, 0.39, 0.36))
 		for st in beard_strands:
 			var v4: Vector4 = st
 			var px := fw * v4.x
-			var py := v4.y
-			draw_line(hc + Vector2(px, py), hc + Vector2(px + v4.z, py + v4.w), Color(0.62, 0.61, 0.57, 0.8), 1.6)
+			var py := 44.0 + v4.y * 110.0
+			draw_line(hc + Vector2(px, py), hc + Vector2(px + v4.z, py + v4.w), Color(0.55, 0.54, 0.50, 0.75), 1.5)
+		draw_polyline(_closed(bpts), INK, 2.0)
+
+	# морщины
+	if age > 0.35:
+		for i in range(3):
+			var y := -44.0 + i * 11.0
+			draw_line(hc + Vector2(-fw * 0.86, y), hc + Vector2(-fw * 0.48, y - 5), skin.darkened(0.32), 1.8)
+			draw_line(hc + Vector2(fw * 0.48, y - 5), hc + Vector2(fw * 0.86, y), skin.darkened(0.32), 1.8)
 
 	# волосы спереди
-	if style == "long" or style == "short":
-		var hp := PackedVector2Array()
-		hp.append(hc + Vector2(-fw - 10, -20))
-		hp.append(hc + Vector2(-fw - 6, -fh * 0.72))
-		hp.append(hc + Vector2(-fw * 0.45, -fh - 22))
-		hp.append(hc + Vector2(fw * 0.35, -fh - 16))
-		hp.append(hc + Vector2(fw + 4, -fh * 0.62))
-		hp.append(hc + Vector2(fw + 8, -14))
-		hp.append(hc + Vector2(fw * 0.55, -fh * 0.42))
-		hp.append(hc + Vector2(fw * 0.1, -fh * 0.66))
-		hp.append(hc + Vector2(-fw * 0.35, -fh * 0.48))
-		hp.append(hc + Vector2(-fw * 0.6, -fh * 0.72))
-		draw_colored_polygon(hp, hair)
-		for i in range(9):
-			var x0 := -fw + i * (fw * 2.0 / 9.0)
-			draw_line(hc + Vector2(x0, -fh * 0.55), hc + Vector2(x0 + 20, -fh * 0.1), hair.lightened(0.15), 2.0)
-	elif style == "bald":
-		_ell(hc + Vector2(-40, -fh * 0.75), Vector2(56, 34), skin.lightened(0.18))
+	_draw_hair_front(hc, fw, fh, hair, style, hood)
 
-	# шов на шее у Нелюдя — жуткая деталь
+	# контур лица и шов Нелюдя
+	draw_polyline(_closed(face), INK, 2.6)
 	if corrupt > 0.4:
-		var seam := Color(0.35, 0.08, 0.08, 0.75)
-		draw_line(hc + Vector2(-52, 150), hc + Vector2(-18, 158), seam, 3.0)
-		draw_line(hc + Vector2(-18, 158), hc + Vector2(14, 148), seam, 2.0)
-		draw_line(hc + Vector2(14, 148), hc + Vector2(50, 156), seam, 3.0)
+		var seam := Color(0.30, 0.06, 0.06, 0.8)
+		draw_line(hc + Vector2(-46, 128), hc + Vector2(-14, 137), seam, 2.5)
+		draw_line(hc + Vector2(-14, 137), hc + Vector2(18, 126), seam, 2.0)
+		draw_line(hc + Vector2(18, 126), hc + Vector2(46, 134), seam, 2.5)
 
-	# зернистость картона
+	# бумага: зерно, сгибы, царапины
 	for s in specks:
 		var p: Vector2 = s[0]
-		if p.y < 430:
-			draw_circle(p + Vector2(jitter.x, 0), s[1], Color(0.1, 0.06, 0.02, s[2]))
+		draw_circle(p, s[1], Color(0.08, 0.05, 0.02, s[2]))
+	for fy in [196.0, 468.0]:
+		draw_line(Vector2(24, fy), Vector2(CW - 24, fy), Color(0.85, 0.82, 0.7, 0.05), 2.0)
+	for i in range(5):
+		var sx := 40.0 + i * 96.0
+		draw_line(Vector2(sx, 70), Vector2(sx + 18, 110), Color(0.9, 0.88, 0.78, 0.10), 1.4)
+
+
+func _body_polygon(cx: float, off: Vector2, inflate: float, fill: Color, coat: Color) -> void:
+	var w := 214.0 * inflate
+	var top := 470.0
+	var pts := PackedVector2Array([
+		Vector2(cx - 62 * inflate, top - 18) + off,
+		Vector2(cx - w, top + 88) + off,
+		Vector2(cx - w - 12, CH + 30) + off,
+		Vector2(cx + w + 12, CH + 30) + off,
+		Vector2(cx + w, top + 88) + off,
+		Vector2(cx + 62 * inflate, top - 18) + off,
+	])
+	draw_colored_polygon(pts, fill)
+	if fill == coat:
+		draw_polyline(_closed(pts), INK, 2.6)
+		# воротник
+		var collar := PackedVector2Array([
+			Vector2(cx - 64, top - 24) + off,
+			Vector2(cx, top + 54) + off,
+			Vector2(cx + 64, top - 24) + off,
+			Vector2(cx + 26, top - 2) + off,
+			Vector2(cx, top + 26) + off,
+			Vector2(cx - 26, top - 2) + off,
+		])
+		draw_colored_polygon(collar, coat.darkened(0.4))
+		draw_polyline(_closed(collar), INK, 2.0)
+		draw_line(Vector2(cx, top + 54) + off, Vector2(cx, CH) + off, coat.darkened(0.5), 2.5)
+		for i in range(3):
+			draw_circle(Vector2(cx + 36, top + 112 + i * 70) + off, 5.0, coat.lightened(0.22))
+			draw_circle(Vector2(cx + 36, top + 112 + i * 70) + off, 5.0, INK, false, 1.5)
+		for i in range(4):
+			var sx := cx - 150 + i * 100
+			draw_line(Vector2(sx, top + 150) + off, Vector2(sx + 22, CH) + off, coat.darkened(0.3), 2.0)
+
+
+func _head_silhouette(hc: Vector2, fw: float, fh: float, fill: Color, style: String) -> void:
+	if style == "long":
+		_ell(Vector2(CW * 0.5, hc.y + 30), Vector2(fw + 32, fh + 38), fill)
+	var face := _head_polygon(hc, fw, fh)
+	draw_colored_polygon(face, fill)
+
+
+func _draw_hair_front(hc: Vector2, fw: float, fh: float, hair: Color, style: String, hood: bool) -> void:
+	if hood:
+		var hp := PackedVector2Array([
+			hc + Vector2(-fw - 34, -fh * 0.55),
+			hc + Vector2(-fw - 26, fh * 0.55),
+			hc + Vector2(-fw * 0.55, fh * 0.4),
+			hc + Vector2(0, -fh * 0.34),
+			hc + Vector2(fw * 0.55, fh * 0.4),
+			hc + Vector2(fw + 26, fh * 0.55),
+			hc + Vector2(fw + 34, -fh * 0.55),
+			hc + Vector2(0, -fh - 34),
+		])
+		draw_colored_polygon(hp, hair)
+		draw_polyline(_closed(hp), INK, 2.5)
+		return
+
+	if style == "bald":
+		_ell(hc + Vector2(-34, -fh * 0.78), Vector2(46, 26), Color(0.78, 0.72, 0.62, 0.25))
+		return
+
+	# шапка волос
+	var cap := PackedVector2Array()
+	cap.append(hc + Vector2(-fw - 4, -fh * 0.28))
+	cap.append(hc + Vector2(-fw - 2, -fh * 0.78))
+	cap.append(hc + Vector2(-fw * 0.4, -fh - 20))
+	cap.append(hc + Vector2(fw * 0.45, -fh - 16))
+	cap.append(hc + Vector2(fw + 2, -fh * 0.72))
+	cap.append(hc + Vector2(fw + 4, -fh * 0.24))
+	cap.append(hc + Vector2(fw * 0.62, -fh * 0.5))
+	cap.append(hc + Vector2(fw * 0.18, -fh * 0.72))
+	cap.append(hc + Vector2(-fw * 0.2, -fh * 0.6))
+	cap.append(hc + Vector2(-fw * 0.62, -fh * 0.72))
+	draw_colored_polygon(cap, hair)
+	draw_polyline(_closed(cap), INK, 2.2)
+	# пряди
+	for i in range(11):
+		var x0 := -fw + i * (fw * 2.0 / 11.0)
+		draw_line(hc + Vector2(x0, -fh * 0.55), hc + Vector2(x0 + 16, -fh * 0.02), hair.lightened(0.12), 2.0)
+	if style == "long":
+		# спадающие пряди по бокам лица
+		for side in [-1.0, 1.0]:
+			var lock := PackedVector2Array([
+				hc + Vector2(side * (fw + 2), -fh * 0.6),
+				hc + Vector2(side * (fw + 24), -fh * 0.1),
+				hc + Vector2(side * (fw + 12), fh * 0.75),
+				hc + Vector2(side * (fw - 10), fh * 0.2),
+			])
+			draw_colored_polygon(lock, hair)
+			draw_polyline(_closed(lock), INK, 1.8)
 
 
 func _draw_eye(c: Vector2, rx: float, ry: float, iris_col: Color, left: bool) -> void:
 	var open := clampf(blink_amount, 0.0, 1.0)
-	var pupil_boost := 1.0 + corrupt * 0.55
-	var eye_r := Vector2(rx, ry * maxf(open, 0.06))
+	var er := Vector2(rx, ry * maxf(open, 0.05))
 
 	# глазница
-	_ell(c, eye_r + Vector2(5, 4), Color(0.16, 0.1, 0.09, 0.55))
-	# белок
-	_ell(c, eye_r, Color(0.94, 0.92, 0.87) if corrupt < 0.6 else Color(0.98, 0.97, 1.0))
+	_ell(c, er + Vector2(9, 9), Color(0.05, 0.03, 0.03, 0.55))
+	# белок (не белоснежный)
+	_ell(c, er, Color(0.74, 0.71, 0.62) if corrupt < 0.6 else Color(0.88, 0.88, 0.86))
+	# тень века сверху
+	_ell(c + Vector2(0, -er.y * 0.75), Vector2(rx * 0.95, er.y * 0.55), Color(0.05, 0.03, 0.02, 0.35))
+
 	# радужка
-	var iris_r := Vector2(rx * 0.5, ry * 0.82 * maxf(open, 0.06))
-	var ic := c + Vector2(look_dir.x * rx * 0.32, look_dir.y * ry * 0.28)
+	var iris_r := Vector2(rx * 0.46, ry * 0.74 * maxf(open, 0.05))
+	var ic := c + Vector2(look_dir.x * rx * 0.3, look_dir.y * ry * 0.24)
 	_ell(ic, iris_r, iris_col)
-	# зрачок — у Нелюдя почти во весь глаз
-	var pr := iris_r * lerpf(0.55, 0.92, corrupt)
-	_ell(ic, pr, Color(0.03, 0.02, 0.02))
+	_ell(ic, iris_r * 0.72, iris_col.lightened(0.12))
+	# зрачок
+	var pr: float = lerpf(0.52, 0.95, corrupt)
+	_ell(ic, iris_r * pr, Color(0.02, 0.015, 0.01))
 	# блик
 	if open > 0.3:
-		draw_circle(ic + Vector2(-iris_r.x * 0.34, -iris_r.y * 0.34), maxf(1.5, rx * 0.07), Color(1, 1, 1, 0.8))
-	# веко
+		draw_circle(ic + Vector2(-iris_r.x * 0.3, -iris_r.y * 0.35), maxf(1.2, rx * 0.07), Color(1, 1, 1, 0.55))
+
+	# веки
+	draw_line(Vector2(c.x - rx - 2, c.y - er.y * 0.35), Vector2(c.x + rx + 2, c.y - er.y * 0.35), INK, 2.6)
 	if open < 0.98:
-		var lidy: float = c.y - ry + eye_r.y * 2.0
-		draw_line(Vector2(c.x - rx, lidy), Vector2(c.x + rx, lidy), Color(0.4, 0.24, 0.2), 2.5)
-	# красные прожилки — признак недосыпа/Нелюдя
-	if corrupt > 0.25:
+		draw_line(Vector2(c.x - rx, c.y + er.y * 0.9), Vector2(c.x + rx, c.y + er.y * 0.9), Color(INK.r, INK.g, INK.b, 0.8), 2.0)
+	# мешки под глазами
+	draw_line(Vector2(c.x - rx * 0.8, c.y + ry * 0.95), Vector2(c.x + rx * 0.8, c.y + ry * 1.05), Color(0.3, 0.16, 0.12, 0.45), 2.0)
+	# прожилки
+	if corrupt > 0.2:
 		for i in range(3):
-			var a := -0.6 + i * 0.55
-			draw_line(c + Vector2(cos(a) * rx * 0.9, sin(a) * ry * 0.6), c + Vector2(cos(a) * rx * 0.2, sin(a) * ry * 0.15), Color(0.75, 0.1, 0.1, 0.6), 1.2)
-	# жуткий тик: глаз дёргается
-	if twitch > 0.0:
-		draw_circle(c + Vector2(twitch * 0.4, -2), 2.0, Color(0, 0, 0, 0.5))
+			var a := -0.7 + i * 0.5
+			draw_line(c + Vector2(cos(a) * rx * 0.85, sin(a) * ry * 0.55), c + Vector2(cos(a) * rx * 0.2, sin(a) * ry * 0.1), Color(0.55, 0.08, 0.08, 0.55), 1.2)
+	# ресницы
+	if left and corrupt < 0.4:
+		for i in range(3):
+			draw_line(Vector2(c.x - rx + i * 9, c.y - ry * 0.9), Vector2(c.x - rx + i * 9 - 3, c.y - ry * 1.25), INK, 1.6)
 
 
 func _draw_mouth(c: Vector2, skin: Color) -> void:
-	var w := 62.0 * float(look.get("mouth_w", 1.0))
+	var w := 52.0 * float(look.get("mouth_w", 1.0))
 	var open := mouth_open
-	var dark := Color(0.14, 0.04, 0.05)
-	var lip := skin.darkened(0.28) if corrupt < 0.6 else Color(0.42, 0.12, 0.12)
+	var dark := Color(0.10, 0.035, 0.04)
+	var lip := skin.darkened(0.3) if corrupt < 0.6 else Color(0.38, 0.12, 0.12)
 
-	# губы
-	_ell(c + Vector2(0, 4), Vector2(w + 6, 12 + open * 26), lip)
-	_ell(c + Vector2(0, 4), Vector2(w, 6 + open * 26), dark)
-	# зубы
-	if open > 0.06:
-		var tooth_h := 10.0 + open * 8.0
-		var tex := Color(0.9, 0.88, 0.78)
-		for i in range(6):
-			var tw := (w * 1.7) / 6.0
+	var mouth_h: float = 5.0 + open * 20.0
+	_ell(c + Vector2(0, 2), Vector2(w + 5, 8 + open * 22), lip)
+	_ell(c + Vector2(0, 2), Vector2(w, mouth_h), dark)
+
+	if open > 0.05:
+		var tooth_h := 7.0 + open * 7.0
+		var tex := Color(0.78, 0.75, 0.64)
+		for i in range(5):
+			var tw := (w * 1.7) / 5.0
 			var tx := c.x - w * 0.85 + i * tw + tw * 0.5
-			draw_rect(Rect2(tx - tw * 0.4, c.y + 4 - 6 - open * 20, tw * 0.8, tooth_h), tex)
-			draw_rect(Rect2(tx - tw * 0.4, c.y + 4 + open * 20 - tooth_h * 0.6, tw * 0.8, tooth_h * 0.7), tex)
-		# слишком много зубов / острые — Нелюдь
+			draw_rect(Rect2(tx - tw * 0.38, c.y + 2 - 4 - open * 16, tw * 0.76, tooth_h), tex)
+			draw_rect(Rect2(tx - tw * 0.38, c.y + 2 + open * 16 - tooth_h * 0.6, tw * 0.76, tooth_h * 0.65), tex)
 		if corrupt > 0.45:
-			for i in range(5):
-				var tx2 := c.x - w * 0.7 + i * (w * 0.35)
-				var tri := PackedVector2Array([
-					Vector2(tx2 - 6, c.y + 4 - open * 18),
-					Vector2(tx2 + 6, c.y + 4 - open * 18),
-					Vector2(tx2, c.y + 4 - open * 18 + 16),
-				])
-				draw_colored_polygon(tri, Color(0.95, 0.93, 0.86))
-	# уголки губ ползут вверх — неестественная улыбка
-	if corrupt > 0.3:
-		var smile := lerpf(0.0, 20.0, corrupt)
-		draw_line(c + Vector2(-w, 6), c + Vector2(-w - 14, 6 - smile), lip, 3.0)
-		draw_line(c + Vector2(w, 6), c + Vector2(w + 14, 6 - smile), lip, 3.0)
+			for i in range(4):
+				var tx2 := c.x - w * 0.6 + i * (w * 0.4)
+				draw_line(Vector2(tx2 - 5, c.y + 2 - open * 15), Vector2(tx2, c.y + 2 - open * 15 + 13), Color(0.9, 0.88, 0.8), 3.0)
+				draw_line(Vector2(tx2 + 5, c.y + 2 - open * 15), Vector2(tx2, c.y + 2 - open * 15 + 13), Color(0.9, 0.88, 0.8), 3.0)
+
+	# уголки губ
+	var smile := lerpf(0.0, 16.0, corrupt)
+	draw_line(c + Vector2(-w, 4), c + Vector2(-w - 10, 4 - smile), INK, 2.2)
+	draw_line(c + Vector2(w, 4), c + Vector2(w + 10, 4 - smile), INK, 2.2)
+	draw_line(c + Vector2(-w - 2, 2), c + Vector2(w + 2, 2), lip.darkened(0.25), 1.6)
 
 
-# ------------------------------------------------------------------ хелперы
+# ================================================================== helpers
 
 func _ell(c: Vector2, r: Vector2, col: Color) -> void:
 	if r.x <= 0.1 or r.y <= 0.1:
@@ -384,16 +445,23 @@ func _ell(c: Vector2, r: Vector2, col: Color) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+func _closed(pts: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array(pts)
+	if pts.size() > 0:
+		out.append(pts[0])
+	return out
+
+
 func _head_polygon(c: Vector2, w: float, h: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()
-	var n := 30
+	var n := 32
 	for i in range(n):
 		var a := TAU * float(i) / float(n) - PI * 0.5
 		var x := cos(a) * w
 		var y := sin(a) * h
 		if y > 0.0:
 			var k: float = y / h
-			x *= lerpf(1.0, 0.66, k * k)
-			y *= lerpf(1.0, 1.08, k)
+			x *= lerpf(1.0, 0.62, k * k)
+			y *= lerpf(1.0, 1.06, k)
 		pts.append(c + Vector2(x, y))
 	return pts
