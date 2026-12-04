@@ -1,28 +1,69 @@
 extends Node3D
+## Дом + весь игровой цикл ночи.
+## Логика: ТВ -> стук в дверь -> допрос и осмотр -> решение -> проверка гостя в комнате -> сон.
+
+const RIG_SCRIPT := preload("res://scripts/PortraitRig.gd")
 
 var player: CharacterBody3D
 var hud_layer: CanvasLayer
-var objective_label: Label
-var prompt_label: Label
 var night_label: Label
+var objective_label: Label
+var hint_label: Label
+var prompt_label: Label
+var subtitle_box: PanelContainer
+var subtitle_name: Label
+var subtitle_text: Label
+var notes_panel: PanelContainer
+var notes_text: Label
+var toast_label: Label
 
-# Overlays
 var tv_overlay: Control
 var door_overlay: Control
 var inspect_overlay: Control
+var result_overlay: Control
 var ending_overlay: Control
 var pause_overlay: Control
 
 var bone_font: Font
 var ui_font: Font
 
-# Room guest 3D nodes
-var guest_3d_nodes: Dictionary = {}  # room_name -> Node3D
+var door_rig: Node2D
+var tv_rig: Node2D
+var inspect_rig: Node2D
+var tv_subtitle: Label
+var tv_title: Label
+var door_speech: Label
+var door_name: Label
+var inspect_desc: Label
+var inspect_title: Label
+
+var dialog_token: int = 0
+var active_inspect_guest: int = -1
+var inspect_room: String = ""
+var _kick_btn: Button
+var _kick_hint: Label
+var clues: Dictionary = {}  # guest_id -> {"eyes": bool, "breath": bool}
+
+var guest_3d_nodes: Dictionary = {}
 var room_positions: Dictionary = {
-	"Гостиная": Vector3(4.5, 0.0, -3.5),
-	"Кухня": Vector3(-4.5, 0.0, -3.5),
-	"Спальня": Vector3(4.5, 0.0, 3.5)
+	"Гостиная": Vector3(-4.6, 0.0, 3.9),
+	"Кухня": Vector3(-5.0, 0.0, -1.3),
+	"Спальня": Vector3(5.2, 0.0, -3.0)
 }
+var room_names_ru := {
+	"Гостиная": "ГОСТИНАЯ",
+	"Кухня": "КУХНЯ",
+	"Спальня": "СПАЛЬНЯ"
+}
+
+var _ambient_t: float = 6.0
+var _hb_t: float = 0.0
+var _lamp_lights: Array[OmniLight3D] = []
+var _lamp_base: Array[float] = []
+var _tv_light: OmniLight3D
+var _time: float = 0.0
+var _tv_opened_for_night: int = -1
+var _knocked_guest: int = -1
 
 
 func _ready() -> void:
@@ -30,318 +71,863 @@ func _ready() -> void:
 	ui_font = load("res://assets/fonts/GrittyUI.ttf")
 
 	_build_environment()
-	_build_house_geometry()
+	_build_house()
 	_build_furniture()
+	_build_rooms_decor()
 	_spawn_player()
 	_build_hud()
 
-	GameState.state_changed.connect(_on_game_state_changed)
-	AudioManager.play_music("res://assets/audio/music/house_ambient.wav")
-	_on_game_state_changed()
+	GameState.state_changed.connect(_on_state_changed)
+	GameState.night_resolved.connect(_on_night_resolved)
+	AudioManager.play_music("res://assets/audio/music/house_ambient.wav", 2.0)
+	_refresh_room_guests()
+	_on_state_changed()
 
 
-func _process(_delta: float) -> void:
-	if player and prompt_label:
-		if player.controls_locked:
-			prompt_label.text = ""
-		else:
-			prompt_label.text = player.current_prompt
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause"):
-		if tv_overlay.visible or door_overlay.visible or inspect_overlay.visible or ending_overlay.visible:
-			return
-		pause_overlay.visible = not pause_overlay.visible
-		player.set_locked(pause_overlay.visible)
-
+# ==================================================================
+#  ОКРУЖЕНИЕ
+# ==================================================================
 
 func _build_environment() -> void:
-	var env := WorldEnvironment.new()
+	var we := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.015, 0.015, 0.02)
+	e.background_color = Color(0.008, 0.009, 0.013)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.14, 0.14, 0.16)
-	e.ambient_light_energy = 0.55
+	e.ambient_light_color = Color(0.16, 0.17, 0.22)
+	e.ambient_light_energy = 0.32
 	e.fog_enabled = true
-	e.fog_light_color = Color(0.03, 0.03, 0.04)
-	e.fog_density = 0.045
-	env.environment = e
-	add_child(env)
+	e.fog_light_color = Color(0.02, 0.022, 0.03)
+	e.fog_density = 0.018
+	e.tonemap_mode = Environment.TONE_MAPPER_ACES
+	e.tonemap_exposure = 1.05
+	e.glow_enabled = true
+	e.glow_intensity = 0.55
+	e.glow_bloom = 0.15
+	e.glow_hdr_threshold = 0.9
+	e.ssao_enabled = true
+	e.ssao_radius = 1.4
+	e.ssao_intensity = 1.6
+	e.ssil_enabled = false
+	e.adjustment_enabled = true
+	e.adjustment_contrast = 1.08
+	e.adjustment_saturation = 0.88
+	we.environment = e
+	add_child(we)
+
+	# Холодный лунный свет с улицы (сквозь окна справа)
+	var moon := DirectionalLight3D.new()
+	moon.light_color = Color(0.45, 0.58, 0.85)
+	moon.light_energy = 0.55
+	moon.shadow_enabled = true
+	moon.rotation_degrees = Vector3(-38, -125, 0)
+	add_child(moon)
 
 
-func _make_mat(tex_path: String, uv_scale: Vector3 = Vector3(1, 1, 1), rough: float = 0.85) -> StandardMaterial3D:
+func _mat(tex_path: String, uv: Vector3 = Vector3(1, 1, 1), rough: float = 0.9) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	if ResourceLoader.exists(tex_path):
 		m.albedo_texture = load(tex_path)
 	var base := tex_path.get_basename()
 	if ResourceLoader.exists(base + "_normal.png"):
 		m.normal_enabled = true
 		m.normal_texture = load(base + "_normal.png")
+		m.normal_scale = 0.6
 	if ResourceLoader.exists(base + "_roughness.png"):
 		m.roughness_texture = load(base + "_roughness.png")
-	m.uv1_scale = uv_scale
+	m.uv1_scale = uv
 	m.roughness = rough
 	return m
 
 
-func _add_box(pos: Vector3, sz: Vector3, mat: Material, interact_id: String = "", prompt: String = "") -> StaticBody3D:
+func _flat(col: Color, rough: float = 0.9, emit: Color = Color.BLACK, energy: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	if energy > 0.0:
+		m.emission_enabled = true
+		m.emission = emit
+		m.emission_energy_multiplier = energy
+	return m
+
+
+func _box(pos: Vector3, sz: Vector3, mat: Material, interact_id: String = "", prompt: String = "", rot_y: float = 0.0) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.position = pos
+	body.rotation.y = rot_y
 
-	var mesh_inst := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = sz
-	mesh_inst.mesh = box
-	mesh_inst.material_override = mat
-	body.add_child(mesh_inst)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	body.add_child(mi)
 
-	var col := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = sz
-	col.shape = shape
-	body.add_child(col)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = sz
+	cs.shape = bs
+	body.add_child(cs)
 
 	if interact_id != "":
 		body.set_meta("interact_id", interact_id)
 		body.set_meta("interact_prompt", prompt)
-
 	add_child(body)
 	return body
 
 
-func _build_house_geometry() -> void:
-	var wall_mat := _make_mat("res://assets/textures/wall_plaster.png", Vector3(4, 2, 1), 0.9)
-	var floor_mat := _make_mat("res://assets/textures/floor_wood.png", Vector3(5, 5, 1), 0.78)
-	var kitchen_mat := _make_mat("res://assets/textures/kitchen_tile.png", Vector3(3, 3, 1), 0.7)
-	var ceil_mat := _make_mat("res://assets/textures/ceiling_plaster.png", Vector3(4, 4, 1), 0.95)
-
-	# Main floor (14m x 12m)
-	_add_box(Vector3(0, -0.1, 0), Vector3(14, 0.2, 12), floor_mat)
-	# Kitchen floor overlay
-	_add_box(Vector3(-4.5, 0.01, -3.5), Vector3(4.8, 0.04, 4.8), kitchen_mat)
-	# Ceiling
-	_add_box(Vector3(0, 3.3, 0), Vector3(14, 0.2, 12), ceil_mat)
-
-	# Outer walls
-	_add_box(Vector3(0, 1.6, -6.0), Vector3(14, 3.2, 0.25), wall_mat)  # North
-	_add_box(Vector3(0, 1.6, 6.0), Vector3(14, 3.2, 0.25), wall_mat)   # South (Front Door wall)
-	_add_box(Vector3(-7.0, 1.6, 0), Vector3(0.25, 3.2, 12), wall_mat)  # West
-	_add_box(Vector3(7.0, 1.6, 0), Vector3(0.25, 3.2, 12), wall_mat)   # East
-
-	# Interior room dividers with wide doorways (no clipping!)
-	# Living Room (North-East) divider
-	_add_box(Vector3(1.8, 1.6, -4.5), Vector3(0.2, 3.2, 3.0), wall_mat)
-	# Kitchen (North-West) divider
-	_add_box(Vector3(-1.8, 1.6, -4.5), Vector3(0.2, 3.2, 3.0), wall_mat)
-	# Bedroom (South-East) divider
-	_add_box(Vector3(1.8, 1.6, 3.8), Vector3(0.2, 3.2, 4.2), wall_mat)
-
-	# Room lights (dim, eerie horror atmosphere)
-	_add_room_light(Vector3(0, 2.9, 3.0), Color(0.95, 0.78, 0.55), 1.4)    # Hallway
-	_add_room_light(Vector3(4.5, 2.9, -3.2), Color(0.65, 0.78, 0.95), 1.6) # Living Room (TV glow)
-	_add_room_light(Vector3(-4.5, 2.9, -3.2), Color(0.85, 0.9, 0.75), 1.3) # Kitchen
-	_add_room_light(Vector3(4.5, 2.9, 3.2), Color(0.9, 0.55, 0.45), 1.2)   # Bedroom
+func _decor(pos: Vector3, sz: Vector3, mat: Material, rot_y: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation.y = rot_y
+	add_child(mi)
+	return mi
 
 
-func _add_room_light(pos: Vector3, col: Color, energy: float) -> void:
+func _cyl(pos: Vector3, radius: float, height: float, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = height
+	cm.radial_segments = 16
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = pos
+	add_child(mi)
+	return mi
+
+
+# ==================================================================
+#  ГЕОМЕТРИЯ КВАРТИРЫ
+# ==================================================================
+
+func _build_house() -> void:
+	var wall := _mat("res://assets/textures/wallpaper.png", Vector3(6, 3, 1), 0.94)
+	var floor_mat := _mat("res://assets/textures/floor_wood.png", Vector3(4, 4, 1), 0.72)
+	var ceil_mat := _mat("res://assets/textures/ceiling_plaster.png", Vector3(4, 4, 1), 0.97)
+	var trim := _flat(Color(0.16, 0.12, 0.09), 0.65)
+	var plinth := _flat(Color(0.2, 0.15, 0.11), 0.7)
+
+	# Пол и потолок
+	_box(Vector3(0, -0.1, 0), Vector3(14, 0.2, 12), floor_mat)
+	_box(Vector3(0, 3.05, 0), Vector3(14, 0.2, 12), ceil_mat)
+
+	# Внешние стены: юг с проёмом под входную дверь
+	_box(Vector3(-3.85, 1.5, 5.95), Vector3(6.3, 3.0, 0.18), wall)
+	_box(Vector3(3.85, 1.5, 5.95), Vector3(6.3, 3.0, 0.18), wall)
+	_box(Vector3(0, 2.62, 5.95), Vector3(1.5, 0.76, 0.18), wall)
+	_box(Vector3(0, 1.5, -5.95), Vector3(14, 3.0, 0.18), wall)
+	_box(Vector3(-6.95, 1.5, 0), Vector3(0.18, 3.0, 12), wall)
+	_box(Vector3(6.95, 1.5, 0), Vector3(0.18, 3.0, 12), wall)
+
+	# Внутренняя стена x = -1.2 (коридор | западные комнаты)
+	_box(Vector3(-1.2, 1.5, -4.5), Vector3(0.16, 3.0, 3.0), wall)
+	_box(Vector3(-1.2, 1.5, 0.0), Vector3(0.16, 3.0, 3.6), wall)
+	_box(Vector3(-1.2, 1.5, 4.5), Vector3(0.16, 3.0, 3.0), wall)
+	# Внутренняя стена x = 1.2 (коридор | восточные комнаты)
+	_box(Vector3(1.2, 1.5, -5.0), Vector3(0.16, 3.0, 2.0), wall)
+	_box(Vector3(1.2, 1.5, -0.2), Vector3(0.16, 3.0, 5.2), wall)
+	_box(Vector3(1.2, 1.5, 4.8), Vector3(0.16, 3.0, 2.4), wall)
+	# Стена z = 0.4 запад (гостиная | кухня)
+	_box(Vector3(-6.1, 1.5, 0.4), Vector3(1.8, 3.0, 0.16), wall)
+	_box(Vector3(-2.6, 1.5, 0.4), Vector3(2.8, 3.0, 0.16), wall)
+	# Стена z = 0.4 восток (спальня | детская)
+	_box(Vector3(2.9, 1.5, 0.4), Vector3(3.4, 3.0, 0.16), wall)
+	_box(Vector3(6.4, 1.5, 0.4), Vector3(1.2, 3.0, 0.16), wall)
+
+	# Дверные проёмы: наличники
+	_door_frame(Vector3(-1.2, 0, 2.4), Vector2(1.2, 2.2), true)   # гостиная
+	_door_frame(Vector3(-1.2, 0, -2.4), Vector2(1.2, 2.2), true)  # кухня
+	_door_frame(Vector3(1.2, 0, -3.4), Vector2(1.2, 2.2), true)   # спальня
+	_door_frame(Vector3(1.2, 0, 3.0), Vector2(1.2, 2.2), true)    # детская
+	_door_frame(Vector3(-4.6, 0, 0.4), Vector2(1.2, 2.2), false)  # кухня-гостиная
+	_door_frame(Vector3(5.2, 0, 0.4), Vector2(1.2, 2.2), false)   # спальня-детская
+
+	# Плинтусы по периметру и внутренним стенам
+	for z in [-5.84, 5.84]:
+		_decor(Vector3(0, 0.09, z), Vector3(13.7, 0.18, 0.05), plinth)
+	for x in [-6.84, 6.84]:
+		_decor(Vector3(x, 0.09, 0), Vector3(0.05, 0.18, 11.7), plinth)
+	# Карниз под потолком
+	for z in [-5.85, 5.85]:
+		_decor(Vector3(0, 2.88, z), Vector3(13.7, 0.12, 0.08), trim)
+	for x in [-6.85, 6.85]:
+		_decor(Vector3(x, 2.88, 0), Vector3(0.08, 0.12, 11.7), trim)
+
+	# Лампы
+	_add_lamp(Vector3(0, 2.82, 3.0), Color(1.0, 0.78, 0.5), 2.0, 7.0, true)     # коридор
+	_add_lamp(Vector3(-4.2, 2.82, 3.6), Color(1.0, 0.72, 0.42), 2.3, 9.0, true)  # гостиная
+	_add_lamp(Vector3(-4.4, 2.82, -2.6), Color(1.0, 0.92, 0.72), 1.8, 8.0, false) # кухня
+	_add_lamp(Vector3(4.6, 2.82, -3.4), Color(1.0, 0.62, 0.42), 1.6, 8.0, false)  # спальня
+	_add_lamp(Vector3(4.0, 2.82, 3.6), Color(0.62, 0.55, 0.85), 1.3, 6.5, false)  # детская
+
+
+func _door_frame(pos: Vector3, size: Vector2, vertical: bool) -> void:
+	var wood := _mat("res://assets/textures/door_wood.png", Vector3(1, 1, 1), 0.7)
+	var half := size.x * 0.5
+	if vertical:
+		_decor(pos + Vector3(0, size.y * 0.5, half + 0.06), Vector3(0.26, size.y, 0.14), wood)
+		_decor(pos + Vector3(0, size.y * 0.5, -half - 0.06), Vector3(0.26, size.y, 0.14), wood)
+		_decor(pos + Vector3(0, size.y + 0.07, 0), Vector3(0.26, 0.16, size.x + 0.26), wood)
+	else:
+		_decor(pos + Vector3(half + 0.06, size.y * 0.5, 0), Vector3(0.14, size.y, 0.26), wood)
+		_decor(pos + Vector3(-half - 0.06, size.y * 0.5, 0), Vector3(0.14, size.y, 0.26), wood)
+		_decor(pos + Vector3(0, size.y + 0.07, 0), Vector3(size.x + 0.26, 0.16, 0.26), wood)
+
+
+func _add_lamp(pos: Vector3, col: Color, energy: float, light_range: float, with_shadow: bool) -> void:
+	var cord := _flat(Color(0.06, 0.06, 0.06), 0.9)
+	var shade := _flat(col.darkened(0.55), 0.8)
+	var bulb := _flat(col, 0.2, col, 3.2)
+	_decor(pos + Vector3(0, 0.22, 0), Vector3(0.03, 0.45, 0.03), cord)
+	_decor(pos, Vector3(0.34, 0.14, 0.34), shade)
+	_decor(pos - Vector3(0, 0.08, 0), Vector3(0.16, 0.1, 0.16), bulb)
+
 	var l := OmniLight3D.new()
-	l.position = pos
+	l.position = pos - Vector3(0, 0.16, 0)
 	l.light_color = col
 	l.light_energy = energy
-	l.omni_range = 8.5
-	l.shadow_enabled = true
+	l.omni_range = light_range
+	l.omni_attenuation = 1.4
+	l.shadow_enabled = with_shadow
+	l.light_specular = 0.4
 	add_child(l)
+	_lamp_lights.append(l)
+	_lamp_base.append(energy)
 
+
+# ==================================================================
+#  МЕБЕЛЬ
+# ==================================================================
 
 func _build_furniture() -> void:
-	var door_mat := _make_mat("res://assets/textures/door_wood.png", Vector3(1, 1, 1), 0.7)
-	var dark_wood := StandardMaterial3D.new()
-	dark_wood.albedo_color = Color(0.18, 0.12, 0.09)
-	dark_wood.roughness = 0.8
+	var door_mat := _mat("res://assets/textures/door_wood.png", Vector3(1, 1, 1), 0.62)
+	var dark := _flat(Color(0.17, 0.12, 0.08), 0.72)
+	var wood := _flat(Color(0.30, 0.21, 0.14), 0.78)
+	var light := _flat(Color(0.42, 0.32, 0.22), 0.8)
+	var metal := _flat(Color(0.52, 0.53, 0.54), 0.32)
+	var brass := _flat(Color(0.72, 0.55, 0.25), 0.28)
+	var fabric := _flat(Color(0.26, 0.13, 0.13), 0.96)
+	var fabric2 := _flat(Color(0.34, 0.24, 0.18), 0.96)
+	var white := _flat(Color(0.78, 0.78, 0.74), 0.55)
+	var glass := _flat(Color(0.05, 0.09, 0.14), 0.08, Color(0.07, 0.13, 0.24), 0.55)
+	var rug := _mat("res://assets/textures/carpet.png", Vector3(1, 1, 1), 0.99)
 
-	var fabric := StandardMaterial3D.new()
-	fabric.albedo_color = Color(0.22, 0.14, 0.14)
-	fabric.roughness = 0.95
+	# --- ВХОДНАЯ ДВЕРЬ ---
+	_box(Vector3(0, 1.12, 5.86), Vector3(1.24, 2.24, 0.1), door_mat, "front_door", "[E] Посмотреть в глазок")
+	_decor(Vector3(0, 1.55, 5.79), Vector3(0.055, 0.055, 0.03), brass)   # глазок
+	_decor(Vector3(0.42, 1.08, 5.78), Vector3(0.07, 0.07, 0.07), brass)  # ручка
+	_decor(Vector3(0.42, 1.08, 5.7), Vector3(0.05, 0.05, 0.14), brass)
+	for i in range(3):
+		_decor(Vector3(0, 0.45 + i * 0.62, 5.8), Vector3(1.1, 0.04, 0.02), door_mat)
+	# Цепочка и засов
+	_decor(Vector3(-0.4, 1.65, 5.78), Vector3(0.16, 0.05, 0.05), metal)
 
-	var tv_screen := StandardMaterial3D.new()
-	tv_screen.albedo_color = Color(0.15, 0.25, 0.3)
-	tv_screen.emission_enabled = true
-	tv_screen.emission = Color(0.35, 0.55, 0.65)
-	tv_screen.emission_energy_multiplier = 1.6
+	# --- КОРИДОР ---
+	_decor(Vector3(0, 0.012, 2.6), Vector3(1.05, 0.024, 5.4), rug)
+	# Вешалка
+	_decor(Vector3(1.02, 1.75, 4.4), Vector3(0.06, 0.1, 1.5), dark)
+	for i in range(4):
+		_decor(Vector3(0.98, 1.62, 3.8 + i * 0.42), Vector3(0.09, 0.24, 0.05), metal)
+	# Обувница
+	_box(Vector3(-0.96, 0.22, 5.35), Vector3(0.42, 0.44, 0.9), dark)
+	for i in range(3):
+		_decor(Vector3(-0.96, 0.12 + i * 0.14, 5.35), Vector3(0.44, 0.02, 0.86), wood)
+	# Зеркало в коридоре
+	_decor(Vector3(1.13, 1.6, 2.0), Vector3(0.04, 1.0, 0.7), glass)
+	_decor(Vector3(1.14, 1.6, 2.0), Vector3(0.05, 1.1, 0.8), dark)
+	# Часы
+	var clock := _flat(Color(0.85, 0.82, 0.72), 0.6)
+	_cyl(Vector3(-1.09, 1.85, 1.0), 0.19, 0.05, dark)
+	var clock_face := _cyl(Vector3(-1.12, 1.85, 1.0), 0.16, 0.03, clock)
+	clock_face.rotation.z = PI * 0.5
+	# Ключница на стене
+	_decor(Vector3(-1.1, 1.45, 4.2), Vector3(0.05, 0.4, 0.3), wood)
 
-	# 1. FRONT DOOR (Hallway South)
-	_add_box(Vector3(0, 1.15, 5.82), Vector3(1.15, 2.3, 0.12), door_mat, "front_door", "[E] Подойти к входной двери (Глазок)")
+	# --- ГОСТИНАЯ ---
+	# Диван у южной стены
+	_box(Vector3(-4.6, 0.28, 4.95), Vector3(2.5, 0.56, 0.95), fabric)
+	_box(Vector3(-4.6, 0.85, 5.28), Vector3(2.5, 0.85, 0.24), fabric)
+	_box(Vector3(-3.35, 0.52, 4.95), Vector3(0.22, 0.5, 0.95), fabric)
+	_box(Vector3(-5.85, 0.52, 4.95), Vector3(0.22, 0.5, 0.95), fabric)
+	for i in range(3):
+		_decor(Vector3(-5.35 + i * 0.75, 0.6, 4.86), Vector3(0.62, 0.12, 0.82), fabric2)
+	# Плед
+	_decor(Vector3(-4.0, 0.63, 4.9), Vector3(0.7, 0.04, 0.86), _flat(Color(0.42, 0.36, 0.24), 0.99))
+	# Журнальный столик
+	_box(Vector3(-4.6, 0.22, 3.5), Vector3(1.25, 0.08, 0.75), light)
+	for dx in [-0.52, 0.52]:
+		for dz in [-0.28, 0.28]:
+			_decor(Vector3(-4.6 + dx, 0.1, 3.5 + dz), Vector3(0.07, 0.2, 0.07), dark)
+	_decor(Vector3(-4.75, 0.28, 3.45), Vector3(0.28, 0.04, 0.2), _flat(Color(0.55, 0.48, 0.4), 0.8))
+	# Ковёр
+	_decor(Vector3(-4.4, 0.012, 3.7), Vector3(2.9, 0.024, 2.6), rug)
+	# Телевизор на тумбе у восточной стены
+	_box(Vector3(-1.75, 0.35, 3.4), Vector3(0.62, 0.7, 1.5), dark)
+	_box(Vector3(-1.75, 1.12, 3.4), Vector3(0.74, 0.76, 1.0), _flat(Color(0.12, 0.12, 0.13), 0.6), "tv", "[E] Включить телевизор")
+	_decor(Vector3(-1.4, 1.12, 3.4), Vector3(0.04, 0.6, 0.84), glass)
+	var screen_glow := _flat(Color(0.4, 0.6, 0.66), 0.2, Color(0.42, 0.66, 0.75), 2.4)
+	_decor(Vector3(-1.37, 1.12, 3.4), Vector3(0.015, 0.54, 0.78), screen_glow)
+	# Антенна
+	_decor(Vector3(-1.75, 1.6, 3.0), Vector3(0.03, 0.5, 0.03), metal, 0.4)
+	_decor(Vector3(-1.75, 1.6, 3.8), Vector3(0.03, 0.5, 0.03), metal, -0.4)
 
-	# 2. TELEVISION + STAND (Living Room)
-	_add_box(Vector3(5.8, 0.4, -3.0), Vector3(0.7, 0.8, 1.6), dark_wood)
-	_add_box(Vector3(5.8, 1.15, -3.0), Vector3(0.45, 0.7, 0.95), dark_wood, "tv", "[E] Смотреть телевизор (Экстренный выпуск)")
-	_add_box(Vector3(5.55, 1.15, -3.0), Vector3(0.05, 0.52, 0.76), tv_screen, "tv", "[E] Смотреть телевизор (Экстренный выпуск)")
+	_tv_light = OmniLight3D.new()
+	_tv_light.position = Vector3(-1.1, 1.15, 3.4)
+	_tv_light.light_color = Color(0.42, 0.7, 0.85)
+	_tv_light.light_energy = 1.4
+	_tv_light.omni_range = 4.5
+	_tv_light.shadow_enabled = false
+	add_child(_tv_light)
 
-	# Sofa (Living Room)
-	_add_box(Vector3(3.2, 0.35, -4.8), Vector3(2.2, 0.7, 0.9), fabric)
-	_add_box(Vector3(3.2, 0.85, -5.15), Vector3(2.2, 0.7, 0.25), fabric)
+	# Книжный шкаф
+	_box(Vector3(-6.6, 1.0, 2.4), Vector3(0.42, 2.0, 1.6), dark)
+	for i in range(4):
+		_decor(Vector3(-6.6, 0.28 + i * 0.48, 2.4), Vector3(0.44, 0.04, 1.55), wood)
+		for j in range(7):
+			var bh := 0.22 + (j % 3) * 0.05
+			var bc := Color(0.32 + 0.1 * (j % 4), 0.18 + 0.06 * (j % 3), 0.14)
+			_decor(Vector3(-6.38, 0.3 + i * 0.48 + bh * 0.5, 1.75 + j * 0.2), Vector3(0.16, bh, 0.13), _flat(bc, 0.85))
+	# Кресло
+	_box(Vector3(-6.2, 0.3, 5.0), Vector3(0.9, 0.6, 0.9), fabric2)
+	_box(Vector3(-6.2, 0.78, 5.3), Vector3(0.9, 0.7, 0.2), fabric2)
+	# Торшер
+	_decor(Vector3(-6.6, 0.85, 4.2), Vector3(0.05, 1.7, 0.05), metal)
+	_cyl(Vector3(-6.6, 1.72, 4.2), 0.22, 0.24, _flat(Color(0.9, 0.78, 0.55), 0.85, Color(1.0, 0.78, 0.5), 1.2))
+	var fl := OmniLight3D.new()
+	fl.position = Vector3(-6.6, 1.6, 4.2)
+	fl.light_color = Color(1.0, 0.76, 0.48)
+	fl.light_energy = 1.2
+	fl.omni_range = 5.0
+	fl.shadow_enabled = false
+	add_child(fl)
 
-	# 3. KITCHEN TABLE & COUNTER (Kitchen)
-	_add_box(Vector3(-4.5, 0.45, -3.2), Vector3(1.6, 0.9, 1.0), dark_wood)
-	_add_box(Vector3(-6.4, 0.48, -3.5), Vector3(0.8, 0.96, 3.6), dark_wood)
+	# --- КУХНЯ ---
+	_box(Vector3(-4.4, 0.4, -2.6), Vector3(1.6, 0.06, 1.0), light)
+	_box(Vector3(-4.4, 0.2, -2.6), Vector3(1.4, 0.4, 0.8), wood)
+	for dx in [-0.6, 0.6]:
+		for dz in [-0.35, 0.35]:
+			_decor(Vector3(-4.4 + dx, 0.1, -2.6 + dz), Vector3(0.07, 0.2, 0.07), dark)
+	# Табуретки
+	for p in [Vector3(-5.2, 0, -1.9), Vector3(-3.6, 0, -1.9), Vector3(-5.2, 0, -3.3), Vector3(-3.6, 0, -3.3)]:
+		_box(p + Vector3(0, 0.24, 0), Vector3(0.42, 0.06, 0.42), wood)
+		_decor(p + Vector3(0, 0.12, 0), Vector3(0.06, 0.24, 0.06), dark)
+	# Кухонный гарнитур вдоль западной стены
+	_box(Vector3(-6.55, 0.45, -2.8), Vector3(0.6, 0.9, 4.0), _flat(Color(0.3, 0.26, 0.2), 0.7))
+	_decor(Vector3(-6.55, 0.92, -2.8), Vector3(0.66, 0.06, 4.1), _flat(Color(0.55, 0.54, 0.5), 0.5))
+	# Мойка
+	_decor(Vector3(-6.5, 0.9, -3.6), Vector3(0.46, 0.08, 0.6), metal)
+	_decor(Vector3(-6.36, 1.16, -3.6), Vector3(0.06, 0.32, 0.06), metal)
+	# Шкафчики сверху
+	_box(Vector3(-6.55, 2.05, -3.6), Vector3(0.42, 0.85, 2.6), _flat(Color(0.32, 0.28, 0.22), 0.7))
+	for i in range(3):
+		_decor(Vector3(-6.33, 2.05, -4.5 + i * 0.9), Vector3(0.03, 0.7, 0.03), metal)
+	# Плита
+	_decor(Vector3(-6.5, 0.96, -1.2), Vector3(0.55, 0.06, 0.6), _flat(Color(0.13, 0.13, 0.14), 0.4))
+	for i in range(2):
+		_cyl(Vector3(-6.6 + i * 0.2, 1.0, -1.3), 0.1, 0.02, _flat(Color(0.35, 0.35, 0.35), 0.5))
+	# Чайник
+	_cyl(Vector3(-6.45, 1.06, -2.0), 0.13, 0.2, metal)
+	# Холодильник
+	_box(Vector3(-6.4, 1.0, -4.9), Vector3(0.75, 2.0, 0.85), white)
+	_decor(Vector3(-6.01, 1.55, -4.9), Vector3(0.03, 0.05, 0.7), metal)
+	_decor(Vector3(-6.01, 1.0, -4.9), Vector3(0.03, 0.05, 0.7), metal)
+	for i in range(4):
+		_decor(Vector3(-6.0, 1.4 + i * 0.13, -5.1), Vector3(0.01, 0.07, 0.07), _flat(Color(0.6, 0.2, 0.2), 0.8))
+	# Хлебница и чашки на столе
+	_cyl(Vector3(-4.75, 0.45, -2.45), 0.07, 0.09, _flat(Color(0.82, 0.8, 0.75), 0.5))
+	_cyl(Vector3(-4.1, 0.45, -2.7), 0.07, 0.09, _flat(Color(0.82, 0.8, 0.75), 0.5))
+	# Занавеска над окном на кухне (север)
+	_decor(Vector3(-4.6, 2.3, -5.85), Vector3(2.4, 1.1, 0.03), _flat(Color(0.5, 0.44, 0.34), 0.95))
 
-	# 4. BED (Bedroom - interact to finish night!)
-	_add_box(Vector3(5.4, 0.35, 4.2), Vector3(2.0, 0.65, 1.4), fabric, "bed", "[E] Лечь спать (Завершить ночь)")
-	_add_box(Vector3(6.3, 0.7, 4.2), Vector3(0.2, 1.0, 1.4), dark_wood)
+	# --- СПАЛЬНЯ ---
+	# Кровать
+	_box(Vector3(5.2, 0.32, -4.6), Vector3(1.85, 0.5, 2.2), _flat(Color(0.22, 0.18, 0.16), 0.9), "bed", "[E] Лечь спать (закончить ночь)")
+	_box(Vector3(5.2, 0.6, -4.6), Vector3(1.75, 0.16, 2.05), _flat(Color(0.42, 0.36, 0.31), 0.95))
+	_box(Vector3(5.2, 0.78, -5.6), Vector3(1.95, 1.0, 0.16), dark)
+	_decor(Vector3(5.2, 0.72, -5.3), Vector3(1.2, 0.16, 0.4), white)
+	_decor(Vector3(5.2, 0.7, -4.4), Vector3(1.72, 0.06, 1.2), _flat(Color(0.5, 0.2, 0.2), 0.99))
+	# Тумбочка + лампа
+	_box(Vector3(3.8, 0.3, -5.5), Vector3(0.5, 0.6, 0.5), wood)
+	_cyl(Vector3(3.8, 0.75, -5.5), 0.13, 0.3, _flat(Color(0.9, 0.72, 0.5), 0.7, Color(1.0, 0.7, 0.42), 2.2))
+	var nl := OmniLight3D.new()
+	nl.position = Vector3(3.8, 0.85, -5.5)
+	nl.light_color = Color(1.0, 0.68, 0.4)
+	nl.light_energy = 1.1
+	nl.omni_range = 4.0
+	add_child(nl)
+	# Шкаф
+	_box(Vector3(1.6, 1.1, -2.4), Vector3(0.55, 2.2, 1.5), dark)
+	_decor(Vector3(1.34, 1.1, -2.75), Vector3(0.03, 2.0, 0.03), brass)
+	_decor(Vector3(1.34, 1.1, -2.05), Vector3(0.03, 2.0, 0.03), brass)
+	# Зеркало
+	_decor(Vector3(6.86, 1.6, -1.9), Vector3(0.04, 1.3, 0.85), glass)
+	_decor(Vector3(6.87, 1.6, -1.9), Vector3(0.05, 1.45, 1.0), dark)
+	# Окно (восток)
+	_decor(Vector3(6.85, 1.75, -4.3), Vector3(0.04, 1.4, 1.7), glass)
+	_decor(Vector3(6.83, 1.75, -4.3), Vector3(0.06, 1.5, 0.07), dark)
+	_decor(Vector3(6.83, 1.75, -4.3), Vector3(0.06, 0.07, 1.8), dark)
+	_decor(Vector3(6.7, 2.35, -4.3), Vector3(0.12, 0.06, 1.9), dark)  # карниз
+	_decor(Vector3(6.72, 1.95, -3.5), Vector3(0.06, 1.3, 0.5), _flat(Color(0.42, 0.38, 0.34), 0.97))
+	_decor(Vector3(6.72, 1.95, -5.1), Vector3(0.06, 1.3, 0.5), _flat(Color(0.42, 0.38, 0.34), 0.97))
+	# Холодный свет из окна
+	var moon_spill := OmniLight3D.new()
+	moon_spill.position = Vector3(6.2, 1.7, -4.3)
+	moon_spill.light_color = Color(0.5, 0.62, 0.95)
+	moon_spill.light_energy = 1.2
+	moon_spill.omni_range = 6.0
+	add_child(moon_spill)
 
+	# --- ДЕТСКАЯ ---
+	# Кроватка
+	_box(Vector3(2.4, 0.45, 2.3), Vector3(1.1, 0.12, 1.6), light)
+	for dx in [-0.55, 0.55]:
+		for dz in [-0.8, 0.8]:
+			_decor(Vector3(2.4 + dx, 0.55, 2.3 + dz), Vector3(0.07, 1.0, 0.07), wood)
+	for i in range(6):
+		_decor(Vector3(2.4 - 0.5 + i * 0.2, 0.8, 1.52), Vector3(0.04, 0.7, 0.04), wood)
+		_decor(Vector3(2.4 - 0.5 + i * 0.2, 0.8, 3.08), Vector3(0.04, 0.7, 0.04), wood)
+	_decor(Vector3(2.4, 0.55, 2.3), Vector3(0.95, 0.1, 1.4), _flat(Color(0.55, 0.52, 0.48), 0.98))
+	# Кресло-качалка
+	_box(Vector3(5.6, 0.32, 2.2), Vector3(0.7, 0.1, 0.7), wood)
+	_box(Vector3(5.6, 0.72, 2.5), Vector3(0.7, 0.8, 0.1), wood)
+	for i in range(2):
+		_decor(Vector3(5.6, 0.16, 2.2), Vector3(0.08, 0.32, 0.8), wood)
+	# Ящик с игрушками
+	_box(Vector3(4.6, 0.25, 5.3), Vector3(1.0, 0.5, 0.7), _flat(Color(0.3, 0.24, 0.18), 0.85))
+	for i in range(3):
+		_decor(Vector3(4.3 + i * 0.3, 0.58, 5.3), Vector3(0.18, 0.18, 0.18), _flat(Color(0.55, 0.3 + i * 0.1, 0.25), 0.9))
+	# Детские рисунки на стене (жуть)
+	var paper := _flat(Color(0.82, 0.8, 0.7), 0.9)
+	for i in range(4):
+		var py := 1.2 + (i % 2) * 0.55
+		var pz := 3.2 + i * 0.62
+		_decor(Vector3(6.86, py, pz), Vector3(0.02, 0.42, 0.32), paper)
+	# Ковёр
+	_decor(Vector3(4.4, 0.012, 3.8), Vector3(2.4, 0.024, 2.2), rug)
+
+	# --- СВЕТОДИОДЫ/МЕЛОЧИ: фотографии в рамках ---
+	for p in [Vector3(-6.84, 1.9, 0.9), Vector3(-6.84, 1.5, 1.2), Vector3(1.14, 1.75, 5.0)]:
+		_decor(p, Vector3(0.03, 0.34, 0.26), dark)
+		_decor(p + Vector3(0.02, 0, 0), Vector3(0.02, 0.26, 0.19), paper)
+
+	# Отдельная дверь в ванную для вида (в коридоре, север)
+	_box(Vector3(0, 1.1, -5.8), Vector3(1.0, 2.2, 0.08), door_mat)
+
+
+func _build_rooms_decor() -> void:
+	# Пятна и трещины на стенах — дом не должен выглядеть "сухим"
+	var stain := _flat(Color(0.09, 0.07, 0.05, 0.55), 0.99)
+	var crack := _flat(Color(0.06, 0.05, 0.05), 0.99)
+	_decor(Vector3(-4.2, 2.3, 5.86), Vector3(1.4, 0.8, 0.02), stain)
+	_decor(Vector3(5.6, 2.35, 5.86), Vector3(1.1, 0.7, 0.02), stain)
+	_decor(Vector3(1.14, 1.2, 1.0), Vector3(0.02, 0.9, 0.04), crack)
+	_decor(Vector3(1.12, 1.35, -1.4), Vector3(0.02, 0.7, 0.03), crack)
+	_decor(Vector3(-6.86, 1.5, -2.0), Vector3(0.02, 1.0, 0.05), crack)
+
+
+# ==================================================================
+#  ИГРОК
+# ==================================================================
 
 func _spawn_player() -> void:
 	player = CharacterBody3D.new()
 	player.set_script(load("res://scripts/Player3D.gd"))
-	player.position = Vector3(0, 0.1, 2.0)
+	player.position = Vector3(0, 0.15, 4.4)
+	player.rotation.y = PI
 	add_child(player)
 	player.interact_requested.connect(_on_interact)
 
+
+# ==================================================================
+#  HUD
+# ==================================================================
 
 func _build_hud() -> void:
 	hud_layer = CanvasLayer.new()
 	add_child(hud_layer)
 
-	# Subtle CRT overlay on 3D view
+	# CRT-эффект поверх всего
 	var crt := ColorRect.new()
 	crt.set_anchors_preset(Control.PRESET_FULL_RECT)
 	crt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/crt_horror.gdshader")
-	mat.set_shader_parameter("scanline_strength", 0.10)
-	mat.set_shader_parameter("vignette_strength", 0.55)
+	mat.set_shader_parameter("scanline_strength", 0.055)
+	mat.set_shader_parameter("vignette_strength", 0.5)
+	mat.set_shader_parameter("grain_strength", 0.045)
 	crt.material = mat
 	hud_layer.add_child(crt)
 
-	# Crosshair
 	var cross := ColorRect.new()
-	cross.size = Vector2(6, 6)
-	cross.color = Color(0.9, 0.88, 0.82, 0.8)
+	cross.color = Color(0.92, 0.9, 0.84, 0.7)
 	cross.set_anchors_preset(Control.PRESET_CENTER)
-	cross.offset_left = -3
-	cross.offset_top = -3
-	cross.offset_right = 3
-	cross.offset_bottom = 3
+	cross.offset_left = -2
+	cross.offset_top = -2
+	cross.offset_right = 2
+	cross.offset_bottom = 2
 	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(cross)
 
-	# Night & Objective HUD
 	night_label = Label.new()
-	night_label.position = Vector2(36, 28)
+	night_label.position = Vector2(34, 24)
 	night_label.add_theme_font_override("font", bone_font)
-	night_label.add_theme_font_size_override("font_size", 32)
-	night_label.add_theme_color_override("font_color", Color(0.88, 0.22, 0.18))
+	night_label.add_theme_font_size_override("font_size", 34)
+	night_label.add_theme_color_override("font_color", Color(0.86, 0.18, 0.15))
 	hud_layer.add_child(night_label)
 
 	objective_label = Label.new()
-	objective_label.position = Vector2(36, 74)
+	objective_label.position = Vector2(34, 68)
+	objective_label.size = Vector2(760, 60)
+	objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	objective_label.add_theme_font_override("font", ui_font)
-	objective_label.add_theme_font_size_override("font_size", 22)
-	objective_label.add_theme_color_override("font_color", Color(0.9, 0.88, 0.82))
+	objective_label.add_theme_font_size_override("font_size", 23)
+	objective_label.add_theme_color_override("font_color", Color(0.96, 0.93, 0.84))
 	hud_layer.add_child(objective_label)
 
-	# Interaction prompt
+	hint_label = Label.new()
+	hint_label.position = Vector2(34, 128)
+	hint_label.size = Vector2(900, 30)
+	hint_label.add_theme_font_override("font", ui_font)
+	hint_label.add_theme_font_size_override("font_size", 15)
+	hint_label.add_theme_color_override("font_color", Color(0.62, 0.62, 0.58, 0.85))
+	hud_layer.add_child(hint_label)
+
 	prompt_label = Label.new()
 	prompt_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	prompt_label.offset_left = -400
-	prompt_label.offset_right = 400
-	prompt_label.offset_top = -120
-	prompt_label.offset_bottom = -60
+	prompt_label.offset_left = -480
+	prompt_label.offset_right = 480
+	prompt_label.offset_top = -170
+	prompt_label.offset_bottom = -120
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prompt_label.add_theme_font_override("font", ui_font)
-	prompt_label.add_theme_font_size_override("font_size", 26)
-	prompt_label.add_theme_color_override("font_color", Color(0.96, 0.92, 0.78))
+	prompt_label.add_theme_font_size_override("font_size", 24)
+	prompt_label.add_theme_color_override("font_color", Color(0.98, 0.94, 0.78))
 	hud_layer.add_child(prompt_label)
 
-	# Overlay containers
-	tv_overlay = Control.new()
-	tv_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	tv_overlay.visible = false
-	hud_layer.add_child(tv_overlay)
+	# Субтитры
+	subtitle_box = PanelContainer.new()
+	subtitle_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	subtitle_box.offset_left = -560
+	subtitle_box.offset_right = 560
+	subtitle_box.offset_top = -260
+	subtitle_box.offset_bottom = -100
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.025, 0.02, 0.82)
+	sb.border_width_left = 3
+	sb.border_color = Color(0.72, 0.14, 0.12)
+	sb.content_margin_left = 24
+	sb.content_margin_right = 24
+	sb.content_margin_top = 16
+	sb.content_margin_bottom = 16
+	subtitle_box.add_theme_stylebox_override("panel", sb)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 6)
+	subtitle_box.add_child(sv)
+	subtitle_name = Label.new()
+	subtitle_name.add_theme_font_override("font", bone_font)
+	subtitle_name.add_theme_font_size_override("font_size", 22)
+	subtitle_name.add_theme_color_override("font_color", Color(0.85, 0.24, 0.2))
+	sv.add_child(subtitle_name)
+	subtitle_text = Label.new()
+	subtitle_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	subtitle_text.add_theme_font_override("font", ui_font)
+	subtitle_text.add_theme_font_size_override("font_size", 22)
+	subtitle_text.add_theme_color_override("font_color", Color(0.95, 0.93, 0.88))
+	sv.add_child(subtitle_text)
+	subtitle_box.visible = false
+	subtitle_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(subtitle_box)
 
-	door_overlay = Control.new()
-	door_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	door_overlay.visible = false
-	hud_layer.add_child(door_overlay)
+	# Панель улик
+	notes_panel = PanelContainer.new()
+	notes_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	notes_panel.offset_left = -470
+	notes_panel.offset_top = 88
+	notes_panel.offset_right = -24
+	notes_panel.offset_bottom = 330
+	var np := StyleBoxFlat.new()
+	np.bg_color = Color(0.04, 0.035, 0.03, 0.9)
+	np.border_width_left = 4
+	np.border_color = Color(0.7, 0.16, 0.13)
+	np.content_margin_left = 18
+	np.content_margin_top = 14
+	np.content_margin_right = 18
+	np.content_margin_bottom = 14
+	notes_panel.add_theme_stylebox_override("panel", np)
+	notes_text = Label.new()
+	notes_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notes_text.add_theme_font_override("font", ui_font)
+	notes_text.add_theme_font_size_override("font_size", 17)
+	notes_text.add_theme_color_override("font_color", Color(0.9, 0.88, 0.8))
+	notes_panel.add_child(notes_text)
+	notes_panel.visible = false
+	hud_layer.add_child(notes_panel)
 
-	inspect_overlay = Control.new()
-	inspect_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	inspect_overlay.visible = false
-	hud_layer.add_child(inspect_overlay)
+	toast_label = Label.new()
+	toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_label.offset_left = -500
+	toast_label.offset_right = 500
+	toast_label.offset_top = 172
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.add_theme_font_override("font", ui_font)
+	toast_label.add_theme_font_size_override("font_size", 21)
+	toast_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.55))
+	toast_label.visible = false
+	hud_layer.add_child(toast_label)
 
-	ending_overlay = Control.new()
-	ending_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ending_overlay.visible = false
-	hud_layer.add_child(ending_overlay)
+	for n in ["tv_overlay", "door_overlay", "inspect_overlay", "result_overlay", "ending_overlay"]:
+		var c := Control.new()
+		c.set_anchors_preset(Control.PRESET_FULL_RECT)
+		c.visible = false
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		hud_layer.add_child(c)
+		match n:
+			"tv_overlay": tv_overlay = c
+			"door_overlay": door_overlay = c
+			"inspect_overlay": inspect_overlay = c
+			"result_overlay": result_overlay = c
+			"ending_overlay": ending_overlay = c
 
 	_build_pause_overlay()
+	_update_notes()
+
+
+func _panel_bg(parent: Control, col: Color = Color(0.015, 0.013, 0.012, 0.965)) -> void:
+	var bg := ColorRect.new()
+	bg.color = col
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(bg)
+
+
+func _make_label(txt: String, font: Font, size: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_override("font", font)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	return l
+
+
+func _make_button(txt: String, size: Vector2, font_size: int = 19, color: Color = Color(0.95, 0.93, 0.86)) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.custom_minimum_size = size
+	b.add_theme_font_override("font", ui_font)
+	b.add_theme_font_size_override("font_size", font_size)
+	b.add_theme_color_override("font_color", color)
+	b.add_theme_color_override("font_hover_color", Color(1, 0.9, 0.6))
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.07, 0.06, 0.05, 0.95)
+	sb.border_width_left = 3
+	sb.border_color = Color(0.42, 0.38, 0.32)
+	sb.content_margin_left = 14
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	b.add_theme_stylebox_override("normal", sb)
+	var sh: StyleBoxFlat = sb.duplicate()
+	sh.bg_color = Color(0.14, 0.11, 0.08, 0.98)
+	sh.border_color = Color(0.8, 0.28, 0.2)
+	b.add_theme_stylebox_override("hover", sh)
+	var sp: StyleBoxFlat = sb.duplicate()
+	sp.bg_color = Color(0.2, 0.15, 0.1, 1.0)
+	sp.border_color = Color(0.9, 0.4, 0.25)
+	b.add_theme_stylebox_override("pressed", sp)
+	return b
 
 
 func _build_pause_overlay() -> void:
 	pause_overlay = ColorRect.new()
-	pause_overlay.color = Color(0.02, 0.02, 0.02, 0.85)
+	pause_overlay.color = Color(0.01, 0.01, 0.01, 0.88)
 	pause_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pause_overlay.visible = false
 	hud_layer.add_child(pause_overlay)
 
-	var vbox := VBoxContainer.new()
-	vbox.set_anchors_preset(Control.PRESET_CENTER)
-	vbox.offset_left = -200
-	vbox.offset_right = 200
-	vbox.offset_top = -120
-	vbox.offset_bottom = 120
-	vbox.add_theme_constant_override("separation", 18)
-	pause_overlay.add_child(vbox)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.offset_left = -230
+	v.offset_right = 230
+	v.offset_top = -190
+	v.offset_bottom = 190
+	v.add_theme_constant_override("separation", 14)
+	pause_overlay.add_child(v)
 
-	var lbl := Label.new()
-	lbl.text = "ПАУЗА"
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_override("font", bone_font)
-	lbl.add_theme_font_size_override("font_size", 48)
-	vbox.add_child(lbl)
+	var t := _make_label("ПАУЗА", bone_font, 46, Color(0.9, 0.85, 0.78))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
 
-	var resume := Button.new()
-	resume.text = "ПРОДОЛЖИТЬ"
-	resume.custom_minimum_size = Vector2(360, 56)
-	resume.add_theme_font_override("font", bone_font)
-	resume.add_theme_font_size_override("font_size", 26)
+	var resume := _make_button("ПРОДОЛЖИТЬ", Vector2(440, 54), 22)
+	resume.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	resume.pressed.connect(func():
 		pause_overlay.visible = false
-		player.set_locked(false)
-	)
-	vbox.add_child(resume)
+		player.set_locked(false))
+	v.add_child(resume)
 
-	var menu_btn := Button.new()
-	menu_btn.text = "ВЫЙТИ В ЛОББИ"
-	menu_btn.custom_minimum_size = Vector2(360, 56)
-	menu_btn.add_theme_font_override("font", bone_font)
-	menu_btn.add_theme_font_size_override("font_size", 26)
+	var sleep_btn := _make_button("ЗАКОНЧИТЬ НОЧЬ (лечь спать)", Vector2(440, 54), 20)
+	sleep_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sleep_btn.pressed.connect(func():
+		pause_overlay.visible = false
+		player.set_locked(false)
+		if GameState.phase == GameState.Phase.ROOM_CHECK:
+			_finish_night()
+		else:
+			_toast("Ещё рано спать: сначала телевизор и гости у двери."))
+	v.add_child(sleep_btn)
+
+	var notes_btn := _make_button("ПАМЯТКА ПРИЗНАКОВ", Vector2(440, 54), 20)
+	notes_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	notes_btn.pressed.connect(func():
+		notes_panel.visible = not notes_panel.visible
+		_update_notes())
+	v.add_child(notes_btn)
+
+	var menu_btn := _make_button("ВЫЙТИ В ЛОББИ", Vector2(440, 54), 22)
+	menu_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	menu_btn.pressed.connect(func():
 		AudioManager.stop_voice()
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
-	)
-	vbox.add_child(menu_btn)
+		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn"))
+	v.add_child(menu_btn)
 
 
-func _on_game_state_changed() -> void:
-	night_label.text = "НОЧЬ %d / %d" % [GameState.current_night, GameState.max_nights]
+# ==================================================================
+#  ЦИКЛ
+# ==================================================================
+
+func _process(delta: float) -> void:
+	_time += delta
+	if player and prompt_label:
+		prompt_label.text = "" if player.controls_locked else player.current_prompt
+
+	# Лёгкое мерцание ламп — дом живой
+	for i in range(_lamp_lights.size()):
+		var l := _lamp_lights[i]
+		var base: float = _lamp_base[i] if i < _lamp_base.size() else 1.5
+		var dip := maxf(0.0, sin(_time * (6.0 + i * 0.9) + i * 2.1) - 0.94) * 9.0
+		l.light_energy = base * (1.0 + 0.035 * sin(_time * (1.3 + i * 0.3) + i) - 0.35 * dip)
+
+	# Экран телевизора дышит
+	if _tv_light:
+		_tv_light.light_energy = 1.1 + 0.5 * absf(sin(_time * 3.1)) + 0.25 * sin(_time * 17.0)
+
+	# Случайные звуки дома
+	_ambient_t -= delta
+	if _ambient_t <= 0.0:
+		_ambient_t = randf_range(9.0, 22.0)
+		var spots := [Vector3(-4.4, 2.2, 3.5), Vector3(-5.0, 1.5, -2.0), Vector3(4.8, 1.5, -3.5), Vector3(0, 2.0, 4.0)]
+		AudioManager.play_sfx_at("res://assets/audio/sfx/creak.wav", spots[randi() % spots.size()], -7.0)
+
+	# Сердцебиение во время осмотра Нелюдя
+	if inspect_overlay.visible and active_inspect_guest >= 0:
+		var g: Dictionary = GameState.guests[active_inspect_guest]
+		if not g["is_human"]:
+			_hb_t -= delta
+			if _hb_t <= 0.0:
+				_hb_t = 1.25
+				AudioManager.play_sfx("res://assets/audio/sfx/heartbeat.wav", 0.04, -6.0)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_TAB:
+			if not _modal_open():
+				notes_panel.visible = not notes_panel.visible
+				_update_notes()
+				AudioManager.play_sfx("res://assets/audio/sfx/ui_click.wav", 0.03, -6.0)
+		elif event.keycode == KEY_ESCAPE:
+			if _modal_open():
+				return
+			pause_overlay.visible = not pause_overlay.visible
+			player.set_locked(pause_overlay.visible)
+			if not pause_overlay.visible:
+				_update_notes()
+
+
+func _modal_open() -> bool:
+	return tv_overlay.visible or door_overlay.visible or inspect_overlay.visible or result_overlay.visible or ending_overlay.visible
+
+
+func _on_state_changed() -> void:
+	night_label.text = "НОЧЬ %d / %d" % [int(GameState.current_night), int(GameState.MAX_NIGHTS)]
+	_update_notes()
 	_refresh_room_guests()
 
 	match GameState.phase:
 		GameState.Phase.TV_NEWS:
-			objective_label.text = "Цель: Включите телевизор в гостиной (экстренный выпуск)."
+			_knocked_guest = -1
+			objective_label.text = "ЗАДАЧА: включите телевизор в гостиной. Он передаёт признаки Нелюдей."
+			hint_label.text = "Гостиная — слева от коридора.  [E] — взаимодействие   [TAB] — памятка   [F] — фонарик"
+			if _tv_opened_for_night != GameState.current_night:
+				_toast("В доме тихо. Слышно только телевизор в гостиной.")
 		GameState.Phase.DOOR_KNOCK:
-			objective_label.text = "Цель: Кто-то стучится в входную дверь! Подойдите к двери."
-			AudioManager.play_sfx("res://assets/audio/sfx/door_knock.wav")
+			objective_label.text = "ЗАДАЧА: кто-то стучится. Подойдите к входной двери и посмотрите в глазок."
+			hint_label.text = "Дверь — в конце коридора. Спросите гостя и осмотрите его, прежде чем решать."
+			if _knocked_guest != GameState.active_door_guest_index:
+				_knocked_guest = GameState.active_door_guest_index
+				AudioManager.play_sfx_at("res://assets/audio/sfx/door_knock.wav", Vector3(0, 1.5, 5.6), 2.0)
+				_toast("СТУК В ДВЕРЬ...")
 		GameState.Phase.ROOM_CHECK:
-			objective_label.text = "Цель: Проверьте впущенных гостей в комнатах, затем ложитесь спать в спальне."
+			objective_label.text = "ЗАДАЧА: проверьте тех, кого вы впустили (осмотрите в комнатах), затем лягте спать."
+			hint_label.text = "Гостиная, кухня, спальня.  [TAB] — памятка.  [ESC] — закончить ночь."
+		GameState.Phase.NIGHT_RESULT:
+			objective_label.text = "Ночь закончена."
 		GameState.Phase.ENDING_WIN:
+			objective_label.text = ""
 			_show_ending(true)
 		GameState.Phase.ENDING_LOSE:
+			objective_label.text = ""
 			_show_ending(false)
 
+
+func _on_night_resolved(result: Dictionary) -> void:
+	_show_result(result)
+
+
+func _update_notes() -> void:
+	if notes_text == null:
+		return
+	var txt := "ПРИЗНАКИ НЕЛЮДЕЙ\n"
+	for n in range(1, int(GameState.current_night) + 1):
+		if GameState.tv_broadcasts.has(n):
+			for s in GameState.tv_broadcasts[n]["signs"]:
+				txt += "• " + str(s) + "\n"
+	var found := ""
+	for gid in clues.keys():
+		var c: Dictionary = clues[gid]
+		var gname := ""
+		for g in GameState.guests:
+			if g["id"] == gid:
+				gname = g["name"]
+		if c.get("eyes", false):
+			found += "• " + gname + ": глаза — " + ("живые" if c.get("human", false) else "не моргает") + "\n"
+		if c.get("breath", false):
+			found += "• " + gname + ": дыхание — " + ("пар и дрожь" if c.get("human", false) else "пара нет") + "\n"
+	if found != "":
+		txt += "\nЧТО ВЫ УВИДЕЛИ\n" + found
+	txt += "\n[TAB] — скрыть"
+	notes_text.text = txt
+
+
+func _toast(text: String, secs: float = 3.5) -> void:
+	toast_label.text = text
+	toast_label.visible = true
+	toast_label.modulate = Color(1, 1, 1, 1)
+	var tw := create_tween()
+	tw.tween_interval(secs)
+	tw.tween_property(toast_label, "modulate:a", 0.0, 0.8)
+	tw.tween_callback(func(): toast_label.visible = false)
+
+
+# ==================================================================
+#  ГОСТИ В 3D
+# ==================================================================
 
 func _refresh_room_guests() -> void:
 	for k in guest_3d_nodes.keys():
@@ -350,349 +936,694 @@ func _refresh_room_guests() -> void:
 	guest_3d_nodes.clear()
 
 	for room_name in GameState.room_assignments.keys():
-		var g_idx: int = GameState.room_assignments[room_name]
-		var g: Dictionary = GameState.guests[g_idx]
-		var pos: Vector3 = room_positions.get(room_name, Vector3(4.5, 0.0, -3.5))
+		var idx: int = GameState.room_assignments[room_name]
+		var g: Dictionary = GameState.guests[idx]
+		var pos: Vector3 = room_positions.get(room_name, Vector3(0, 0, 0))
 
 		var body := StaticBody3D.new()
-		body.position = pos + Vector3(0, 1.0, 0)
-		body.set_meta("interact_id", "room_guest:" + room_name)
-		body.set_meta("interact_prompt", "[E] Осмотреть гостя: %s (%s)" % [g["name"], room_name])
+		body.position = pos
+		body.set_meta("interact_id", "room_guest:" + str(room_name))
+		body.set_meta("interact_prompt", "[E] Осмотреть: %s (%s)" % [g["name"], room_name])
 
-		# Creepy 2D cardboard-cutout billboard standing in the 3D room!
+		# Живой анимированный персонаж через SubViewport (не фотография!)
+		var vp := SubViewport.new()
+		vp.size = Vector2i(512, 680)
+		vp.transparent_bg = true
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		vp.disable_3d = true
+		body.add_child(vp)
+		var rig: Node2D = RIG_SCRIPT.new()
+		rig.setup(g)
+		vp.add_child(rig)
+
 		var spr := Sprite3D.new()
-		spr.texture = load(g["portrait"])
-		spr.pixel_size = 0.0018
+		spr.texture = vp.get_texture()
+		spr.pixel_size = 0.0031
 		spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-		spr.shaded = true
+		spr.shaded = false
+		spr.transparent = true
+		spr.double_sided = true
+		spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+		spr.position = Vector3(0, 1.05, 0)
+		spr.modulate = Color(0.92, 0.92, 0.95)
 		body.add_child(spr)
 
-		var col := CollisionShape3D.new()
-		var shape := BoxShape3D.new()
-		shape.size = Vector3(0.9, 1.9, 0.5)
-		col.shape = shape
-		body.add_child(col)
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(1.0, 2.1, 0.5)
+		cs.shape = bs
+		cs.position = Vector3(0, 1.05, 0)
+		body.add_child(cs)
+
+		# Мягкая тень под гостем
+		var shadow := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(1.1, 1.1)
+		shadow.mesh = q
+		var sm := StandardMaterial3D.new()
+		sm.albedo_color = Color(0, 0, 0, 0.45)
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+		shadow.material_override = sm
+		shadow.rotation.x = -PI * 0.5
+		shadow.position = Vector3(0, 0.02, 0)
+		body.add_child(shadow)
 
 		add_child(body)
 		guest_3d_nodes[room_name] = body
 
 
+# ==================================================================
+#  ВЗАИМОДЕЙСТВИЕ
+# ==================================================================
+
 func _on_interact(target_id: String) -> void:
-	AudioManager.play_sfx("res://assets/audio/sfx/ui_click.wav")
+	AudioManager.play_sfx("res://assets/audio/sfx/ui_click.wav", 0.04, -8.0)
 	if target_id == "tv":
-		_open_tv_broadcast()
+		_open_tv()
 	elif target_id == "front_door":
-		if GameState.phase == GameState.Phase.DOOR_KNOCK and GameState.active_door_guest_index != -1:
-			_open_door_dialog(GameState.active_door_guest_index)
+		if GameState.phase == GameState.Phase.DOOR_KNOCK and GameState.active_door_guest_index >= 0:
+			_open_door()
+		elif GameState.phase == GameState.Phase.TV_NEWS:
+			_toast("Сначала посмотрите телевизор: без признаков вы не отличите Нелюдя.")
 		else:
-			objective_label.text = "За дверью сейчас никого нет. Сначала посмотрите телевизор или проверьте комнаты."
+			_toast("За дверью тихо. Пока никого нет.")
 	elif target_id == "bed":
 		if GameState.phase == GameState.Phase.ROOM_CHECK:
-			GameState.finish_night()
+			_finish_night()
+		elif GameState.phase == GameState.Phase.TV_NEWS:
+			_toast("Ещё рано. Сначала включите телевизор в гостиной.")
 		else:
-			objective_label.text = "Ещё рано спать — проверьте телевизор и входную дверь!"
+			_toast("Сначала разберитесь с тем, кто стучится в дверь.")
 	elif target_id.begins_with("room_guest:"):
-		var room_name := target_id.replace("room_guest:", "")
-		_open_room_inspection(room_name)
+		var room := target_id.replace("room_guest:", "")
+		_open_room_inspection(room)
 
 
-func _clear_children(node: Node) -> void:
-	for c in node.get_children():
-		c.queue_free()
+# ==================================================================
+#  ТЕЛЕВИЗОР
+# ==================================================================
 
-
-func _open_tv_broadcast() -> void:
-	_clear_children(tv_overlay)
+func _open_tv() -> void:
+	_tv_opened_for_night = GameState.current_night
+	_clear(tv_overlay)
 	player.set_locked(true)
 	tv_overlay.visible = true
-
 	var data: Dictionary = GameState.tv_broadcasts[GameState.current_night]
-	AudioManager.play_sfx("res://assets/audio/sfx/tv_static.wav")
-	AudioManager.play_voice(data["voice"])
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.02, 0.03, 0.03, 0.96)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	tv_overlay.add_child(bg)
+	_panel_bg(tv_overlay, Color(0.015, 0.02, 0.02, 0.975))
+	AudioManager.play_sfx("res://assets/audio/sfx/tv_static.wav", 0.02, -4.0)
 
-	var hbox := HBoxContainer.new()
-	hbox.set_anchors_preset(Control.PRESET_CENTER)
-	hbox.offset_left = -780
-	hbox.offset_right = 780
-	hbox.offset_top = -360
-	hbox.offset_bottom = 360
-	hbox.add_theme_constant_override("separation", 40)
-	tv_overlay.add_child(hbox)
+	# Полосы помех
+	for i in range(14):
+		var bar := ColorRect.new()
+		bar.color = Color(0.8, 0.9, 0.95, 0.025)
+		bar.position = Vector2(0, randf_range(0, 720))
+		bar.size = Vector2(1280, randf_range(2, 9))
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tv_overlay.add_child(bar)
 
-	var host_img := TextureRect.new()
-	host_img.texture = load("res://assets/art/tv_host.png")
-	host_img.custom_minimum_size = Vector2(620, 620)
-	host_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	host_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	hbox.add_child(host_img)
+	var box := HBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.offset_left = -800
+	box.offset_right = 800
+	box.offset_top = -350
+	box.offset_bottom = 350
+	box.add_theme_constant_override("separation", 34)
+	tv_overlay.add_child(box)
 
-	var vbox := VBoxContainer.new()
-	vbox.custom_minimum_size = Vector2(820, 620)
-	vbox.add_theme_constant_override("separation", 24)
-	hbox.add_child(vbox)
+	# Ведущий — анимированный, не фото
+	var holder := _make_rig_holder(Vector2(430, 640))
+	box.add_child(holder)
+	tv_rig = RIG_SCRIPT.new()
+	tv_rig.scale = Vector2(0.84, 0.84)
+	holder.add_child(tv_rig)
+	tv_rig.setup({
+		"id": "host",
+		"name": "Ведущий",
+		"corrupt": 0.18,
+		"fear": 0.15,
+		"seed": 5,
+		"age_look": 0.5,
+		"expression": "idle",
+		"look": {
+			"skin": Color(0.7, 0.62, 0.55),
+			"hair": Color(0.16, 0.15, 0.14),
+			"coat": Color(0.14, 0.15, 0.17),
+			"eye": Color(0.4, 0.45, 0.42),
+			"hair_style": "short",
+			"face_width": 1.0
+		}
+	})
 
-	var title := Label.new()
-	title.text = data["title"]
-	title.add_theme_font_override("font", bone_font)
-	title.add_theme_font_size_override("font_size", 40)
-	title.add_theme_color_override("font_color", Color(0.92, 0.22, 0.18))
-	vbox.add_child(title)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(1050, 640)
+	v.add_theme_constant_override("separation", 16)
+	box.add_child(v)
 
-	var body := Label.new()
-	body.text = data["text"]
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_font_override("font", ui_font)
-	body.add_theme_font_size_override("font_size", 24)
-	body.add_theme_color_override("font_color", Color(0.88, 0.9, 0.85))
-	vbox.add_child(body)
+	var tag := _make_label("ЭКСТРЕННЫЙ ВЫПУСК  •  КАНАЛ 3", ui_font, 17, Color(0.8, 0.8, 0.75))
+	v.add_child(tag)
 
-	var close_btn := Button.new()
-	close_btn.text = "ВЫКЛЮЧИТЬ ТЕЛЕВИЗОР"
-	close_btn.custom_minimum_size = Vector2(360, 60)
-	close_btn.add_theme_font_override("font", bone_font)
-	close_btn.add_theme_font_size_override("font_size", 26)
-	close_btn.pressed.connect(func():
-		AudioManager.stop_voice()
-		tv_overlay.visible = false
-		player.set_locked(false)
-		if GameState.phase == GameState.Phase.TV_NEWS:
-			var nxt := GameState.get_next_undecided_guest_for_night()
-			if nxt != -1:
-				GameState.active_door_guest_index = nxt
-				GameState.phase = GameState.Phase.DOOR_KNOCK
-			else:
-				GameState.phase = GameState.Phase.ROOM_CHECK
-			GameState.emit_signal("state_changed")
-	)
-	vbox.add_child(close_btn)
+	tv_title = _make_label(data["title"], bone_font, 38, Color(0.88, 0.18, 0.14))
+	v.add_child(tv_title)
+
+	tv_subtitle = _make_label("", ui_font, 24, Color(0.9, 0.9, 0.85))
+	tv_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tv_subtitle.custom_minimum_size = Vector2(1030, 180)
+	v.add_child(tv_subtitle)
+
+	var signs := _make_label("ЗАПИШИТЕ ПРИЗНАКИ:", bone_font, 24, Color(0.9, 0.8, 0.55))
+	v.add_child(signs)
+
+	for s in data["signs"]:
+		var sl := _make_label("• " + str(s), ui_font, 21, Color(0.85, 0.9, 0.85))
+		sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sl.custom_minimum_size = Vector2(1030, 30)
+		v.add_child(sl)
+
+	var close := _make_button("ВЫКЛЮЧИТЬ ТЕЛЕВИЗОР", Vector2(400, 58), 24)
+	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	close.pressed.connect(func(): _close_tv())
+	v.add_child(close)
+
+	# Речь ведущего с правильной синхронизацией
+	var token := dialog_token
+	tv_rig.set_speaking(true)
+	_type(tv_subtitle, data["line1"], 42.0)
+	await AudioManager.speak(data["voice"], 6.0)
+	if token != dialog_token or not is_instance_valid(tv_subtitle):
+		return
+	tv_rig.set_speaking(true)
+	_type(tv_subtitle, data["line2"], 42.0)
+	await AudioManager.speak("", 3.0)
+	if token != dialog_token or not is_instance_valid(tv_rig):
+		return
+	tv_rig.set_speaking(false)
+	GameState.mark_tv_seen()
 
 
-func _open_door_dialog(guest_idx: int) -> void:
-	_clear_children(door_overlay)
+func _close_tv() -> void:
+	dialog_token += 1
+	AudioManager.stop_voice()
+	AudioManager.play_sfx("res://assets/audio/sfx/tv_static.wav", 0.02, -8.0)
+	if tv_rig and is_instance_valid(tv_rig):
+		tv_rig.set_speaking(false)
+	tv_rig = null
+	tv_overlay.visible = false
+	player.set_locked(false)
+	if GameState.phase == GameState.Phase.TV_NEWS:
+		GameState.start_next_guest()
+
+
+# ==================================================================
+#  ДВЕРЬ
+# ==================================================================
+
+func _make_rig_holder(size: Vector2) -> Control:
+	var holder := Control.new()
+	holder.custom_minimum_size = size
+	holder.clip_contents = true
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := Panel.new()
+	bg.size = size
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.045, 0.04, 1.0)
+	sb.border_width_left = 2
+	sb.border_width_top = 2
+	sb.border_width_right = 2
+	sb.border_width_bottom = 2
+	sb.border_color = Color(0.35, 0.3, 0.24)
+	bg.add_theme_stylebox_override("panel", sb)
+	holder.add_child(bg)
+	return holder
+
+
+func _open_door() -> void:
+	_clear(door_overlay)
+	dialog_token += 1
+	var token := dialog_token
+	var g: Dictionary = GameState.door_guest()
+	if g.is_empty():
+		return
 	player.set_locked(true)
 	door_overlay.visible = true
+	_panel_bg(door_overlay, Color(0.012, 0.01, 0.01, 0.975))
 
-	var g: Dictionary = GameState.guests[guest_idx]
-	AudioManager.play_voice(g["intro_voice"])
+	var box := HBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.offset_left = -820
+	box.offset_right = 820
+	box.offset_top = -370
+	box.offset_bottom = 370
+	box.add_theme_constant_override("separation", 30)
+	door_overlay.add_child(box)
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.02, 0.015, 0.015, 0.97)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	door_overlay.add_child(bg)
+	# Портрет гостя (анимированный)
+	var holder := _make_rig_holder(Vector2(470, 700))
+	box.add_child(holder)
+	door_rig = RIG_SCRIPT.new()
+	door_rig.setup(g)
+	door_rig.scale = Vector2(0.92, 0.92)
+	door_rig.position = Vector2(0, 12)
+	holder.add_child(door_rig)
 
-	var hbox := HBoxContainer.new()
-	hbox.set_anchors_preset(Control.PRESET_CENTER)
-	hbox.offset_left = -820
-	hbox.offset_right = 820
-	hbox.offset_top = -380
-	hbox.offset_bottom = 380
-	hbox.add_theme_constant_override("separation", 40)
-	door_overlay.add_child(hbox)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(1140, 700)
+	v.add_theme_constant_override("separation", 10)
+	box.add_child(v)
 
-	# Gritty 2D Portrait
-	var portrait := TextureRect.new()
-	portrait.texture = load(g["portrait"])
-	portrait.custom_minimum_size = Vector2(620, 680)
-	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	hbox.add_child(portrait)
+	var small := _make_label("ВЫ СМОТРИТЕ В ГЛАЗОК", ui_font, 15, Color(0.7, 0.68, 0.62))
+	v.add_child(small)
 
-	var vbox := VBoxContainer.new()
-	vbox.custom_minimum_size = Vector2(880, 680)
-	vbox.add_theme_constant_override("separation", 18)
-	hbox.add_child(vbox)
+	door_name = _make_label("ЗА ДВЕРЬЮ: " + str(g["name"]).to_upper(), bone_font, 36, Color(0.9, 0.86, 0.76))
+	v.add_child(door_name)
 
-	var name_lbl := Label.new()
-	name_lbl.text = "ЗА ДВЕРЬЮ: " + g["name"].to_upper()
-	name_lbl.add_theme_font_override("font", bone_font)
-	name_lbl.add_theme_font_size_override("font_size", 42)
-	name_lbl.add_theme_color_override("font_color", Color(0.9, 0.85, 0.78))
-	vbox.add_child(name_lbl)
+	door_speech = _make_label("", ui_font, 22, Color(0.95, 0.93, 0.88))
+	door_speech.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	door_speech.custom_minimum_size = Vector2(1120, 120)
+	door_speech.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(door_speech)
 
-	var speech_lbl := Label.new()
-	speech_lbl.text = "«" + g["intro_text"] + "»"
-	speech_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	speech_lbl.custom_minimum_size = Vector2(860, 160)
-	speech_lbl.add_theme_font_override("font", ui_font)
-	speech_lbl.add_theme_font_size_override("font_size", 24)
-	speech_lbl.add_theme_color_override("font_color", Color(0.95, 0.93, 0.88))
-	vbox.add_child(speech_lbl)
+	var insp_lbl := _make_label("ОСМОТР (это ваши доказательства):", ui_font, 16, Color(0.75, 0.72, 0.62))
+	v.add_child(insp_lbl)
 
-	var q_title := Label.new()
-	q_title.text = "ЗАДАТЬ ВОПРОС:"
-	q_title.add_theme_font_override("font", bone_font)
-	q_title.add_theme_font_size_override("font_size", 24)
-	q_title.add_theme_color_override("font_color", Color(0.75, 0.25, 0.22))
-	vbox.add_child(q_title)
+	var insp := HBoxContainer.new()
+	insp.add_theme_constant_override("separation", 12)
+	v.add_child(insp)
+	var eyes_btn := _make_button("ОСМОТРЕТЬ ГЛАЗА", Vector2(360, 46), 18)
+	eyes_btn.pressed.connect(func(): _inspect_door("eyes"))
+	insp.add_child(eyes_btn)
+	var breath_btn := _make_button("ПОСЛУШАТЬ ДЫХАНИЕ", Vector2(360, 46), 18)
+	breath_btn.pressed.connect(func(): _inspect_door("breath"))
+	insp.add_child(breath_btn)
 
-	for q_item in g["questions"]:
-		var q_btn := Button.new()
-		q_btn.text = "• " + q_item["q"]
-		q_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		q_btn.custom_minimum_size = Vector2(840, 50)
-		q_btn.add_theme_font_override("font", ui_font)
-		q_btn.add_theme_font_size_override("font_size", 20)
-		q_btn.pressed.connect(func():
-			AudioManager.play_voice(g["answer_voice"])
-			speech_lbl.text = "«" + q_item["a"] + "»"
-		)
-		vbox.add_child(q_btn)
+	var q_lbl := _make_label("СПРОСИТЬ:", ui_font, 16, Color(0.75, 0.72, 0.62))
+	v.add_child(q_lbl)
 
-	# Decision buttons: ВПУСТИТЬ / НЕ ВПУСКАТЬ
-	var dec_box := HBoxContainer.new()
-	dec_box.add_theme_constant_override("separation", 30)
-	vbox.add_child(dec_box)
+	var questions: Array = g.get("questions", [])
+	for qi in range(questions.size()):
+		var q: Dictionary = questions[qi]
+		var qb := _make_button("%d. %s" % [qi + 1, str(q["q"])], Vector2(1120, 46), 18, Color(0.9, 0.9, 0.85))
+		qb.pressed.connect(func(): _ask_question(qi))
+		v.add_child(qb)
 
-	var admit_btn := Button.new()
-	admit_btn.text = "ВПУСТИТЬ В ДОМ"
-	admit_btn.custom_minimum_size = Vector2(360, 68)
-	admit_btn.add_theme_font_override("font", bone_font)
-	admit_btn.add_theme_font_size_override("font_size", 28)
-	admit_btn.add_theme_color_override("font_color", Color(0.65, 0.95, 0.65))
-	admit_btn.pressed.connect(func():
-		AudioManager.stop_voice()
-		door_overlay.visible = false
-		player.set_locked(false)
-		GameState.admit_guest(guest_idx)
-	)
-	dec_box.add_child(admit_btn)
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 6)
+	v.add_child(spacer)
 
-	var reject_btn := Button.new()
-	reject_btn.text = "НЕ ВПУСКАТЬ"
-	reject_btn.custom_minimum_size = Vector2(360, 68)
-	reject_btn.add_theme_font_override("font", bone_font)
-	reject_btn.add_theme_font_size_override("font_size", 28)
-	reject_btn.add_theme_color_override("font_color", Color(0.95, 0.3, 0.25))
-	reject_btn.pressed.connect(func():
-		AudioManager.stop_voice()
-		door_overlay.visible = false
-		player.set_locked(false)
-		GameState.reject_guest(guest_idx)
-	)
-	dec_box.add_child(reject_btn)
+	var dec := HBoxContainer.new()
+	dec.add_theme_constant_override("separation", 18)
+	v.add_child(dec)
+
+	var admit := _make_button("ВПУСТИТЬ В ДОМ", Vector2(520, 62), 25, Color(0.72, 0.95, 0.7))
+	admit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	admit.pressed.connect(func(): _decide_door(true))
+	dec.add_child(admit)
+
+	var reject := _make_button("НЕ ВПУСКАТЬ", Vector2(520, 62), 25, Color(0.98, 0.35, 0.28))
+	reject.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	reject.pressed.connect(func(): _decide_door(false))
+	dec.add_child(reject)
+
+	# Приветствие — голос и субтитры вместе
+	door_rig.set_speaking(true)
+	_type(door_speech, "«" + str(g["intro_text"]) + "»", 45.0)
+	await AudioManager.speak(g["intro_voice"], 5.0)
+	if token != dialog_token or not is_instance_valid(door_rig):
+		return
+	door_rig.set_speaking(false)
+
+
+func _ask_question(qi: int) -> void:
+	var g: Dictionary = GameState.door_guest()
+	if g.is_empty() or door_rig == null or not is_instance_valid(door_rig):
+		return
+	var q: Dictionary = g["questions"][qi]
+	dialog_token += 1
+	var token := dialog_token
+
+	# Вопрос игрока (голос), затем ответ гостя — строго по очереди
+	door_rig.set_speaking(false)
+	_type(door_speech, "ВЫ: «" + str(q["q"]) + "»", 55.0)
+	await AudioManager.speak(q.get("player_voice", ""), 1.4)
+	if token != dialog_token or not is_instance_valid(door_rig):
+		return
+
+	door_rig.set_speaking(true)
+	_type(door_speech, str(g["name"]) + ": «" + str(q["a"]) + "»", 45.0)
+	await AudioManager.speak(q.get("voice", ""), 3.0)
+	if token != dialog_token or not is_instance_valid(door_rig):
+		return
+	door_rig.set_speaking(false)
+
+
+func _inspect_door(kind: String) -> void:
+	var g: Dictionary = GameState.door_guest()
+	if g.is_empty() or door_rig == null or not is_instance_valid(door_rig):
+		return
+	var is_human: bool = g["is_human"]
+	var text := ""
+	if kind == "eyes":
+		text = g["eyes_tell"]
+		_zoom_rig(door_rig, 2.05, Vector2(256, 284))
+	else:
+		text = g["breath_tell"]
+		_zoom_rig(door_rig, 1.35, Vector2(256, 400))
+
+	dialog_token += 1
+	var token := dialog_token
+	_type(door_speech, "[ОСМОТР] " + str(text), 55.0)
+
+	if not is_human:
+		AudioManager.play_sfx("res://assets/audio/sfx/horror_sting.wav", 0.02, -10.0)
+		if door_rig:
+			door_rig.react("scared")
+		await get_tree().create_timer(0.7).timeout
+		if token != dialog_token:
+			return
+		AudioManager.play_sfx("res://assets/audio/sfx/heartbeat.wav", 0.03, -8.0)
+	else:
+		AudioManager.play_sfx("res://assets/audio/sfx/breath.wav", 0.05, -12.0)
+
+	# Записываем улику
+	var gid: String = g["id"]
+	if not clues.has(gid):
+		clues[gid] = {"human": is_human}
+	clues[gid][kind] = true
+	_update_notes()
+
+
+func _zoom_rig(rig: Node2D, s: float, focus: Vector2) -> void:
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(rig, "scale", Vector2(s, s), 0.45).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(rig, "position", (Vector2(235, 350) - focus * s), 0.45).set_trans(Tween.TRANS_CUBIC)
+
+
+func _decide_door(admit: bool) -> void:
+	var idx := GameState.active_door_guest_index
+	if idx < 0:
+		return
+	var g: Dictionary = GameState.guests[idx]
+	dialog_token += 1
+	AudioManager.stop_voice()
+	door_rig = null
+	door_overlay.visible = false
+	player.set_locked(false)
+
+	if admit:
+		AudioManager.play_sfx("res://assets/audio/sfx/door_open.wav", 0.03, -2.0)
+		GameState.admit_guest(idx)
+		_toast("%s вошёл в дом. Он будет ждать в комнате: %s." % [g["name"], g["room"]], 5.0)
+		if not g["is_human"]:
+			AudioManager.play_sfx("res://assets/audio/sfx/heartbeat.wav", 0.02, -12.0)
+	else:
+		AudioManager.play_sfx("res://assets/audio/sfx/door_slam.wav", 0.02, -1.0)
+		GameState.reject_guest(idx)
+		_toast("Вы захлопнули дверь. За ней стало очень тихо.", 4.0)
+
+	_after_door_decision()
+
+
+func _after_door_decision() -> void:
+	await get_tree().create_timer(2.0).timeout
+	if not is_inside_tree():
+		return
+	GameState.start_next_guest()
+
+
+# ==================================================================
+#  КОМНАТА
+# ==================================================================
+
+func _has_clue(gid: String) -> bool:
+	if not clues.has(gid):
+		return false
+	var c: Dictionary = clues[gid]
+	return bool(c.get("eyes", false)) or bool(c.get("breath", false))
 
 
 func _open_room_inspection(room_name: String) -> void:
 	if not GameState.room_assignments.has(room_name):
 		return
-	var g_idx: int = GameState.room_assignments[room_name]
-	var g: Dictionary = GameState.guests[g_idx]
+	var idx: int = GameState.room_assignments[room_name]
+	var g: Dictionary = GameState.guests[idx]
+	active_inspect_guest = idx
+	inspect_room = room_name
+	dialog_token += 1
+	var token := dialog_token
 
-	_clear_children(inspect_overlay)
+	_clear(inspect_overlay)
 	player.set_locked(true)
 	inspect_overlay.visible = true
+	_panel_bg(inspect_overlay, Color(0.012, 0.012, 0.014, 0.97))
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.02, 0.02, 0.025, 0.92)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	inspect_overlay.add_child(bg)
+	var box := HBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.offset_left = -780
+	box.offset_right = 780
+	box.offset_top = -350
+	box.offset_bottom = 350
+	box.add_theme_constant_override("separation", 28)
+	inspect_overlay.add_child(box)
 
-	var vbox := VBoxContainer.new()
-	vbox.set_anchors_preset(Control.PRESET_CENTER)
-	vbox.offset_left = -450
-	vbox.offset_right = 450
-	vbox.offset_top = -240
-	vbox.offset_bottom = 240
-	vbox.add_theme_constant_override("separation", 24)
-	inspect_overlay.add_child(vbox)
+	var holder := _make_rig_holder(Vector2(420, 630))
+	box.add_child(holder)
+	inspect_rig = RIG_SCRIPT.new()
+	inspect_rig.setup(g)
+	inspect_rig.scale = Vector2(0.82, 0.82)
+	holder.add_child(inspect_rig)
 
-	var title := Label.new()
-	title.text = "ОСМОТР: %s (%s)" % [g["name"].to_upper(), room_name]
-	title.add_theme_font_override("font", bone_font)
-	title.add_theme_font_size_override("font_size", 38)
-	title.add_theme_color_override("font_color", Color(0.92, 0.85, 0.75))
-	vbox.add_child(title)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(1080, 630)
+	v.add_theme_constant_override("separation", 12)
+	box.add_child(v)
 
-	var desc := Label.new()
-	desc.text = g["room_inspection"]
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_override("font", ui_font)
-	desc.add_theme_font_size_override("font_size", 24)
-	vbox.add_child(desc)
+	inspect_title = _make_label("ОСМОТР: %s  (%s)" % [str(g["name"]).to_upper(), room_name], bone_font, 32, Color(0.9, 0.85, 0.75))
+	v.add_child(inspect_title)
 
-	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 24)
-	vbox.add_child(hbox)
+	inspect_desc = _make_label(str(g["room_inspection"]), ui_font, 22, Color(0.95, 0.93, 0.88))
+	inspect_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	inspect_desc.custom_minimum_size = Vector2(1060, 130)
+	v.add_child(inspect_desc)
 
-	var keep_btn := Button.new()
-	keep_btn.text = "ОСТАВИТЬ В ДОМЕ"
-	keep_btn.custom_minimum_size = Vector2(360, 60)
-	keep_btn.add_theme_font_override("font", bone_font)
-	keep_btn.add_theme_font_size_override("font_size", 24)
-	keep_btn.pressed.connect(func():
+	var insp := HBoxContainer.new()
+	insp.add_theme_constant_override("separation", 12)
+	v.add_child(insp)
+	var eye_btn := _make_button("ЗАГЛЯНУТЬ В ГЛАЗА", Vector2(510, 48), 18)
+	eye_btn.pressed.connect(func():
+		inspect_desc.text = "[ГЛАЗА] " + str(g["eyes_tell"])
+		_zoom_rig(inspect_rig, 1.9, Vector2(256, 284))
+		if not g["is_human"]:
+			AudioManager.play_sfx("res://assets/audio/sfx/horror_sting.wav", 0.02, -8.0)
+			inspect_rig.react("scared")
+		else:
+			AudioManager.play_sfx("res://assets/audio/sfx/breath.wav", 0.05, -14.0)
+		var gid: String = g["id"]
+		if not clues.has(gid):
+			clues[gid] = {"human": g["is_human"]}
+		clues[gid]["eyes"] = true
+		_update_notes()
+		if _kick_btn and is_instance_valid(_kick_btn):
+			_kick_btn.disabled = false
+			_kick_hint.text = "Доказательство записано. Теперь вы можете выгнать его — если решитесь."
+		AudioManager.play_sfx("res://assets/audio/sfx/ui_click.wav", 0.04, -12.0))
+	insp.add_child(eye_btn)
+
+	var br_btn := _make_button("ПРОВЕРИТЬ ДЫХАНИЕ", Vector2(510, 48), 18)
+	br_btn.pressed.connect(func():
+		inspect_desc.text = "[ДЫХАНИЕ] " + str(g["breath_tell"])
+		_zoom_rig(inspect_rig, 1.25, Vector2(256, 400))
+		if g["is_human"]:
+			AudioManager.play_sfx("res://assets/audio/sfx/breath.wav", 0.05, -12.0)
+		var gid: String = g["id"]
+		if not clues.has(gid):
+			clues[gid] = {"human": g["is_human"]}
+		clues[gid]["breath"] = true
+		_update_notes()
+		if _kick_btn and is_instance_valid(_kick_btn):
+			_kick_btn.disabled = false
+			_kick_hint.text = "Доказательство записано. Теперь вы можете выгнать его — если решитесь."
+		AudioManager.play_sfx("res://assets/audio/sfx/ui_click.wav", 0.04, -12.0))
+	insp.add_child(br_btn)
+
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 10)
+	v.add_child(spacer)
+
+	var note := _make_label("Если это Нелюдь — оно не должно дожить до утра. Если человек — выгонять его в ночь значит убить.", ui_font, 17, Color(0.8, 0.75, 0.6))
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size = Vector2(1060, 50)
+	v.add_child(note)
+
+	_kick_hint = _make_label("", ui_font, 16, Color(0.95, 0.62, 0.4))
+	_kick_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_kick_hint.custom_minimum_size = Vector2(1060, 26)
+	v.add_child(_kick_hint)
+
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 18)
+	v.add_child(btns)
+
+	var keep := _make_button("ОСТАВИТЬ В ДОМЕ", Vector2(520, 62), 23, Color(0.75, 0.95, 0.72))
+	keep.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	keep.pressed.connect(func():
+		dialog_token += 1
+		inspect_rig = null
+		active_inspect_guest = -1
 		inspect_overlay.visible = false
-		player.set_locked(false)
-	)
-	hbox.add_child(keep_btn)
+		player.set_locked(false))
+	btns.add_child(keep)
 
-	var kick_btn := Button.new()
-	kick_btn.text = "ВЫГНАТЬ ЗА ДВЕРЬ"
-	kick_btn.custom_minimum_size = Vector2(360, 60)
-	kick_btn.add_theme_font_override("font", bone_font)
-	kick_btn.add_theme_font_size_override("font_size", 24)
-	kick_btn.add_theme_color_override("font_color", Color(0.95, 0.25, 0.2))
-	kick_btn.pressed.connect(func():
-		AudioManager.play_sfx("res://assets/audio/sfx/horror_sting.wav")
-		inspect_overlay.visible = false
-		player.set_locked(false)
+	var kick := _make_button("ВЫГНАТЬ ЗА ДВЕРЬ", Vector2(520, 62), 23, Color(0.98, 0.35, 0.28))
+	kick.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_kick_btn = kick
+	kick.disabled = not _has_clue(str(g["id"]))
+	if kick.disabled:
+		_kick_hint.text = "Чтобы выгнать гостя, нужны доказательства: осмотрите ему глаза или послушайте дыхание."
+	kick.pressed.connect(func():
+		dialog_token += 1
 		GameState.kick_guest_from_room(room_name)
-	)
-	hbox.add_child(kick_btn)
+		AudioManager.play_sfx("res://assets/audio/sfx/door_slam.wav", 0.02, -3.0)
+		if g["is_human"]:
+			_toast("Вы выгнали человека в ночь. На улице минус...", 5.0)
+		else:
+			_toast("Нелюдь ушёл. Слишком легко.", 4.0)
+		inspect_rig = null
+		active_inspect_guest = -1
+		inspect_overlay.visible = false
+		player.set_locked(false))
+	btns.add_child(kick)
+
+	await get_tree().create_timer(0.05).timeout
+	if token != dialog_token or not is_instance_valid(inspect_rig):
+		return
 
 
-func _show_ending(won: bool) -> void:
-	_clear_children(ending_overlay)
+# ==================================================================
+#  НОЧЬ / КОНЦОВКИ
+# ==================================================================
+
+func _finish_night() -> void:
+	AudioManager.stop_voice()
+	player.set_locked(true)
+	GameState.finish_night()
+
+
+func _show_result(result: Dictionary) -> void:
+	_clear(result_overlay)
+	player.set_locked(true)
+	result_overlay.visible = true
+	_panel_bg(result_overlay, Color(0.015, 0.016, 0.014, 0.985))
+
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.offset_left = -520
+	v.offset_right = 520
+	v.offset_top = -240
+	v.offset_bottom = 240
+	v.add_theme_constant_override("separation", 20)
+	result_overlay.add_child(v)
+
+	var t := _make_label(str(result.get("title", "")), bone_font, 50, Color(0.85, 0.2, 0.16))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+
+	var d := _make_label(str(result.get("text", "")), ui_font, 24, Color(0.9, 0.88, 0.82))
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.custom_minimum_size = Vector2(1040, 120)
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(d)
+
+	var stat := _make_label("В доме людей: %d   •   Впущено всего: %d   •   Погибло людей: %d" % [
+		GameState.humans_inside().size(), GameState.total_admitted, GameState.dead_humans
+	], ui_font, 19, Color(0.72, 0.7, 0.62))
+	stat.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(stat)
+
+	var next := _make_button("СЛЕДУЮЩАЯ НОЧЬ", Vector2(480, 64), 26)
+	next.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	next.pressed.connect(func():
+		result_overlay.visible = false
+		player.set_locked(false)
+		GameState.go_to_next_night())
+	v.add_child(next)
+
+	AudioManager.play_sfx("res://assets/audio/sfx/tv_static.wav", 0.02, -18.0)
+
+
+func _show_ending(win: bool) -> void:
+	_clear(ending_overlay)
 	player.set_locked(true)
 	ending_overlay.visible = true
+	var result := GameState.last_result
+	_panel_bg(ending_overlay, Color(0.03, 0.035, 0.03, 0.99) if win else Color(0.12, 0.008, 0.008, 0.99))
 
-	if not won:
-		AudioManager.play_sfx("res://assets/audio/sfx/horror_sting.wav")
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.offset_left = -520
+	v.offset_right = 520
+	v.offset_top = -210
+	v.offset_bottom = 210
+	v.add_theme_constant_override("separation", 22)
+	ending_overlay.add_child(v)
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.04, 0.03, 0.98) if won else Color(0.14, 0.01, 0.01, 0.98)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ending_overlay.add_child(bg)
+	var t := _make_label("ВЫ ПЕРЕЖИЛИ КАРАНТИН" if win else str(result.get("title", "КОНЕЦ")), bone_font, 54, Color(0.78, 0.95, 0.74) if win else Color(0.96, 0.16, 0.14))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
 
-	var vbox := VBoxContainer.new()
-	vbox.set_anchors_preset(Control.PRESET_CENTER)
-	vbox.offset_left = -480
-	vbox.offset_right = 480
-	vbox.offset_top = -200
-	vbox.offset_bottom = 200
-	vbox.add_theme_constant_override("separation", 28)
-	ending_overlay.add_child(vbox)
+	var d := _make_label(str(result.get("text", "")), ui_font, 23, Color(0.9, 0.88, 0.82))
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.custom_minimum_size = Vector2(1040, 160)
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(d)
 
-	var title := Label.new()
-	title.text = "ВЫ ПЕРЕЖИЛИ КАРАНТИН" if won else "ВЫ ВПУСТИЛИ НЕЛЮДЯ..."
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_override("font", bone_font)
-	title.add_theme_font_size_override("font_size", 56)
-	title.add_theme_color_override("font_color", Color(0.75, 0.95, 0.72) if won else Color(0.95, 0.15, 0.15))
-	vbox.add_child(title)
+	var stat := _make_label("Ночь: %d / %d   •   Впущено: %d   •   Погибло людей: %d" % [
+		int(GameState.current_night), int(GameState.MAX_NIGHTS), int(GameState.total_admitted), int(GameState.dead_humans)
+	], ui_font, 19, Color(0.72, 0.7, 0.62))
+	stat.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(stat)
 
-	var desc := Label.new()
-	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_override("font", ui_font)
-	desc.add_theme_font_size_override("font_size", 24)
-	desc.text = (
-		"Наступил рассвет. В вашем доме остались только настоящие люди. Вы смогли отличить правду от лжи."
-		if won
-		else "Ночью дверь вашей спальни тихо скрипнула. Существо, которому вы поверили, не моргало в темноте..."
-	)
-	vbox.add_child(desc)
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_theme_constant_override("separation", 20)
+	v.add_child(btns)
 
-	var back_btn := Button.new()
-	back_btn.text = "ВЕРНУТЬСЯ В ГЛАВНОЕ МЕНЮ"
-	back_btn.custom_minimum_size = Vector2(420, 64)
-	back_btn.add_theme_font_override("font", bone_font)
-	back_btn.add_theme_font_size_override("font_size", 26)
-	back_btn.pressed.connect(func():
-		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
-	)
-	vbox.add_child(back_btn)
+	var retry := _make_button("ПОПРОБОВАТЬ СНОВА", Vector2(470, 62), 24)
+	retry.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	retry.pressed.connect(func():
+		AudioManager.stop_voice()
+		GameState.reset_game()
+		get_tree().change_scene_to_file("res://scenes/House3D.tscn"))
+	btns.add_child(retry)
+
+	var back := _make_button("В ГЛАВНОЕ МЕНЮ", Vector2(470, 62), 24)
+	back.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	back.pressed.connect(func():
+		AudioManager.stop_voice()
+		get_tree().change_scene_to_file("res://scenes/MainMenu.tscn"))
+	btns.add_child(back)
+
+
+# ==================================================================
+#  УТИЛИТЫ
+# ==================================================================
+
+func _clear(node: Node) -> void:
+	if node == null:
+		return
+	for c in node.get_children():
+		node.remove_child(c)
+		c.queue_free()
+
+
+func _type(label: Label, text: String, cps: float) -> void:
+	if label == null or not is_instance_valid(label):
+		return
+	label.text = text
+	label.visible_ratio = 0.0
+	var dur := maxf(0.25, float(text.length()) / maxf(cps, 1.0))
+	var tw := create_tween()
+	tw.tween_property(label, "visible_ratio", 1.0, dur)

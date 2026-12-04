@@ -33,8 +33,9 @@ jobs:
           unzip -q templates.tpz -d templates_tmp
           mv templates_tmp/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
           rm -rf godot.zip templates.tpz templates_tmp
+          godot --version
 
-      - name: Generate 4K PBR Textures & 44.1kHz Stereo Horror Soundtrack
+      - name: Generate 4K PBR Textures, Wallpaper & Natural Sound Design
         run: |
           python3 tools/generate_assets.py --hd4k
           du -sh assets/
@@ -43,6 +44,28 @@ jobs:
         run: |
           mkdir -p build/windows
           godot --headless --path . --import --quit || true
+
+      - name: Check GDScript syntax
+        run: |
+          set -e
+          for f in scripts/*.gd; do
+            echo "--- $f"
+            godot --headless --path . --check-only --script "res://$f" 2>&1 | tee -a check.log
+            if grep -qE "Parse Error|SCRIPT ERROR|Failed to load script" check.log; then
+              echo "Syntax errors found"; exit 1
+            fi
+          done
+
+      - name: Smoke test (headless, 240 frames)
+        run: |
+          set +e
+          timeout 90 godot --headless --audio-driver Dummy --path . --quit-after 240 res://scenes/House3D.tscn > smoke.log 2>&1
+          status=$?
+          tail -n 120 smoke.log
+          if grep -qE "SCRIPT ERROR|Parse Error|Invalid call|Nonexistent function|Cannot call method" smoke.log; then
+            echo "Runtime errors in smoke test"; exit 1
+          fi
+          echo "Smoke exit status: $status (timeout/quit is expected)"
 
       - name: Export Windows Desktop (.exe + .pck)
         run: |
@@ -53,10 +76,22 @@ jobs:
         run: |
           cd build/windows
           zip -r ../../VPUSTIT_ILI_NET_Windows.zip .
-          ls -lh ../../VPUSTIT_ILI_NET_Windows.zip
+          cd ../..
+          ls -lh VPUSTIT_ILI_NET_Windows.zip
+          du -sh VPUSTIT_ILI_NET_Windows.zip
 
       - name: Upload Windows Build Artifact
         uses: actions/upload-artifact@v4
         with:
           name: VPUSTIT_ILI_NET_Windows
           path: VPUSTIT_ILI_NET_Windows.zip
+          retention-days: 14
+
+      - name: Publish / update GitHub Release (direct download)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-build --yes --cleanup-tag || true
+          gh release create latest-build VPUSTIT_ILI_NET_Windows.zip \
+            --title "ВПУСТИТЬ ИЛИ НЕТ — Windows build" \
+            --notes "Автоматическая сборка. Скачайте VPUSTIT_ILI_NET_Windows.zip, распакуйте папку целиком и запустите VPUSTIT_ILI_NET.exe. Не переносите .exe отдельно от остальных файлов."
