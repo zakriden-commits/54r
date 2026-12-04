@@ -34,3 +34,7 @@ SHOT: 10_face_0.png 1280x720
 SHOT: 10_face_2.png 1280x720
 SHOT: 10_face_3.png 1280x720
 SHOTS: done
+WARNING: ObjectDB instances leaked at exit (run with --verbose for details).
+     at: cleanup (core/object/object.cpp:2284)
+ERROR: 1 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:604)
