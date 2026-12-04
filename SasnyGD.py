@@ -59,14 +59,14 @@ def get_gs_block(xml_text: str):
 
 
 def read_gs_stat(gs_inner: str, key_id: str) -> str:
-    m = re.search(rf"<k>{re.escape(key_id)}</k>\s*<s>([^<]*)</s>", gs_inner)
-    return m.group(1) if m else "0"
+    m = re.search(rf"<k>{re.escape(key_id)}</k>\s*<([si])>([^<]*)</\1>", gs_inner)
+    return m.group(2) if m else "0"
 
 
 def set_gs_stat(gs_inner: str, key_id: str, new_value: str) -> str:
-    pattern = rf"(<k>{re.escape(key_id)}</k>\s*<s>)([^<]*)(</s>)"
+    pattern = rf"(<k>{re.escape(key_id)}</k>\s*<([si])>)([^<]*)(</\2>)"
     if re.search(pattern, gs_inner):
-        return re.sub(pattern, rf"\g<1>{new_value}\g<3>", gs_inner, count=1)
+        return re.sub(pattern, rf"\g<1>{new_value}\g<4>", gs_inner, count=1)
     # Key doesn't exist yet -> append inside <d>...</d>
     return gs_inner + f"<k>{key_id}</k><s>{new_value}</s>"
 
@@ -306,11 +306,20 @@ class SasnyGDApp:
             )
             encode_gd_save(updated_xml, self.save_path)
 
-            self.status_var.set("Готово! Сохранено + сделан backup.")
+            # Also update CCGameManager2.dat so GD 2.2 doesn't roll back to backup save
+            save_dir = os.path.dirname(self.save_path)
+            save2_path = os.path.join(save_dir, "CCGameManager2.dat")
+            if os.path.basename(self.save_path).lower() == "ccgamemanager.dat" and os.path.exists(save2_path):
+                shutil.copy2(save2_path, f"{save2_path}.backup_{int(time.time())}")
+                encode_gd_save(updated_xml, save2_path)
+
+            # Reload immediately to verify write
+            self.load_current_values()
+            self.status_var.set("Готово! Сохранено в оба файла + backup.")
             messagebox.showinfo(
                 "SASNY GD",
-                "Готово! Ресурсы записаны в сохранение.\n"
-                "Теперь можешь запускать Geometry Dash!",
+                "Готово! Ресурсы записаны в CCGameManager.dat и CCGameManager2.dat.\n"
+                "Теперь запускай Geometry Dash!",
             )
         except Exception as ex:
             messagebox.showerror("SASNY GD", f"Ошибка сохранения:\n{ex}")
