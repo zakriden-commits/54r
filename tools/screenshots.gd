@@ -54,6 +54,26 @@ func _ready() -> void:
 	await get_tree().create_timer(0.8).timeout
 	await _shot("04_kitchen.png")
 
+	# Тест освещения кухни: яркая лампа у пола + дамп всех источников
+	var lights_dump := PackedStringArray()
+	for ln in house.find_children("*", "OmniLight3D", true, false):
+		var ol := ln as OmniLight3D
+		if ol != null:
+			lights_dump.append("LIGHT %s pos=%s energy=%.2f range=%.1f shadow=%s" % [ol.name, str(ol.position), ol.light_energy, ol.omni_range, str(ol.shadow_enabled)])
+	var lf := FileAccess.open("res://shots/debug_lights.txt", FileAccess.WRITE)
+	if lf != null:
+		lf.store_string("\n".join(lights_dump))
+		lf.close()
+	var test_light := OmniLight3D.new()
+	test_light.position = Vector3(-4.4, 1.1, -3.0)
+	test_light.light_energy = 6.0
+	test_light.omni_range = 9.0
+	test_light.shadow_enabled = false
+	house.add_child(test_light)
+	await get_tree().create_timer(0.5).timeout
+	await _shot("04b_kitchen_test_light.png")
+	test_light.queue_free()
+
 	_move_player(Vector3(2.0, 0.15, -3.3), 268.0, -6.0)
 	await get_tree().create_timer(0.8).timeout
 	await _shot("05_bedroom.png")
