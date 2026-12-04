@@ -569,6 +569,9 @@ func _build_furniture() -> void:
 	fl.shadow_enabled = false
 	add_child(fl)
 	_prop("Houseplant_1", Vector3(-2.05, 0, 5.35), 0, 0.95, false)
+	_prop("Houseplant_3", Vector3(-6.25, 0, 0.95), 0, 0.8, false)
+	_prop("Trashcan_Small1", Vector3(-1.72, 0, 2.35), 0, 0.36, false)
+	_prop("Drawer_1", Vector3(-2.95, 0, 1.1), 270, 0.62, true)
 
 	# --- КУХНЯ ---
 	_prop("Table_RoundLarge", Vector3(-4.4, 0, -2.6), 0, 0.0, true)
@@ -592,16 +595,18 @@ func _build_furniture() -> void:
 	_prop("Kitchen_Fridge", Vector3(-6.45, 0, -5.35), 90, 1.95, true)
 	# Домашнее растение у окна
 	_prop("Houseplant_3", Vector3(-2.1, 0, -5.35), 0, 0.78, false)
+	_prop("Trashcan_Small1", Vector3(-2.2, 0, -2.05), 0, 0.36, false)
+	_prop("Shelf_Small1", Vector3(-6.6, 0, -0.75), -90, 1.15, true)
 	# Занавеска над окном на кухне (север)
-	_prop("Curtains_Single", Vector3(-4.6, 0, -5.7), 0, 1.9, false, 0.9)
+	_decor(Vector3(-4.6, 2.28, -5.82), Vector3(2.4, 1.15, 0.03), _flat(Color(0.5, 0.44, 0.34), 0.95))
 
 	# --- СПАЛЬНЯ ---
 	_prop("Bed_Single", Vector3(5.2, 0, -4.65), 0, 0.0, true)
 	_zone(Vector3(5.2, 0.42, -4.65), Vector3(1.0, 0.84, 1.95), "bed", "[E] Лечь спать (закончить ночь)")
-	_decor(Vector3(5.2, 0.65, -4.35), Vector3(0.9, 0.05, 1.1), _flat(Color(0.5, 0.2, 0.2), 0.99))
+	_decor(Vector3(5.2, 0.66, -4.3), Vector3(0.84, 0.05, 1.0), _flat(Color(0.5, 0.2, 0.2), 0.99))
 	# Тумбочка + лампа
 	_prop("NightStand_1", Vector3(3.95, 0, -5.5), 0, 0.0, true)
-	_cyl(Vector3(3.95, 0.55, -5.5), 0.12, 0.28, _flat(Color(0.9, 0.72, 0.5), 0.7, Color(1.0, 0.7, 0.42), 2.2))
+	_prop("Light_Desk", Vector3(3.95, 0, -5.5), 180, 0.33, false, 0.412)
 	var nl := OmniLight3D.new()
 	nl.position = Vector3(3.95, 0.68, -5.5)
 	nl.light_color = Color(1.0, 0.68, 0.4)
@@ -618,8 +623,8 @@ func _build_furniture() -> void:
 	_decor(Vector3(6.83, 1.75, -4.3), Vector3(0.06, 1.5, 0.07), dark)
 	_decor(Vector3(6.83, 1.75, -4.3), Vector3(0.06, 0.07, 1.8), dark)
 	_decor(Vector3(6.7, 2.35, -4.3), Vector3(0.12, 0.06, 1.9), dark)
-	_prop("Curtains_Single", Vector3(6.62, 0, -3.55), 90, 1.85, false, 0.85)
-	_prop("Curtains_Single", Vector3(6.62, 0, -5.05), 90, 1.85, false, 0.85)
+	_decor(Vector3(6.74, 1.95, -3.52), Vector3(0.06, 1.32, 0.5), _flat(Color(0.42, 0.38, 0.34), 0.97))
+	_decor(Vector3(6.74, 1.95, -5.08), Vector3(0.06, 1.32, 0.5), _flat(Color(0.42, 0.38, 0.34), 0.97))
 	_prop("Houseplant_1", Vector3(2.1, 0, -5.35), 0, 0.8, false)
 	# Холодный свет из окна
 	var moon_spill := OmniLight3D.new()
@@ -642,7 +647,8 @@ func _build_furniture() -> void:
 	# Кресло-качалка
 	_prop("Chair_1", Vector3(5.6, 0, 2.25), 180, 0.0, true)
 	# Ящик с игрушками
-	_box(Vector3(4.6, 0.25, 5.3), Vector3(1.0, 0.5, 0.7), _flat(Color(0.3, 0.24, 0.18), 0.85))
+	_prop("Drawer_1", Vector3(4.6, 0, 5.3), 180, 0.55, true)
+	_prop("Chair_3", Vector3(3.5, 0, 3.5), 215, 0.0, true)
 	for i in range(3):
 		_decor(Vector3(4.3 + i * 0.3, 0.58, 5.3), Vector3(0.18, 0.18, 0.18), _flat(Color(0.55, 0.3 + i * 0.1, 0.25), 0.9))
 	# Ковёр
