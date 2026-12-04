@@ -733,11 +733,11 @@ func _make_button(txt: String, size: Vector2, font_size: int = 19, color: Color 
 	sb.content_margin_top = 8
 	sb.content_margin_bottom = 8
 	b.add_theme_stylebox_override("normal", sb)
-	var sh: StyleBoxFlat = sb.duplicate()
+	var sh := sb.duplicate()
 	sh.bg_color = Color(0.14, 0.11, 0.08, 0.98)
 	sh.border_color = Color(0.8, 0.28, 0.2)
 	b.add_theme_stylebox_override("hover", sh)
-	var sp: StyleBoxFlat = sb.duplicate()
+	var sp := sb.duplicate()
 	sp.bg_color = Color(0.2, 0.15, 0.1, 1.0)
 	sp.border_color = Color(0.9, 0.4, 0.25)
 	b.add_theme_stylebox_override("pressed", sp)
@@ -944,6 +944,7 @@ func _refresh_room_guests() -> void:
 		body.position = pos
 		body.set_meta("interact_id", "room_guest:" + str(room_name))
 		body.set_meta("interact_prompt", "[E] Осмотреть: %s (%s)" % [g["name"], room_name])
+		add_child(body)
 
 		# Живой анимированный персонаж через SubViewport (не фотография!)
 		var vp := SubViewport.new()
@@ -990,7 +991,6 @@ func _refresh_room_guests() -> void:
 		shadow.position = Vector3(0, 0.02, 0)
 		body.add_child(shadow)
 
-		add_child(body)
 		guest_3d_nodes[room_name] = body
 
 

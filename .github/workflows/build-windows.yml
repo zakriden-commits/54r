@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   export-windows:
+    if: "!contains(github.event.head_commit.message, '[ci-log]')"
     runs-on: ubuntu-latest
     env:
       GODOT_VERSION: "4.3"
@@ -47,22 +48,34 @@ jobs:
 
       - name: Check GDScript syntax
         run: |
-          set -e
+          set +e
+          rm -f check.log
           for f in scripts/*.gd; do
-            echo "--- $f"
-            godot --headless --path . --check-only --script "res://$f" 2>&1 | tee -a check.log
-            if grep -qE "Parse Error|SCRIPT ERROR|Failed to load script" check.log; then
-              echo "Syntax errors found"; exit 1
-            fi
+            echo "=== $f" >> check.log
+            godot --headless --path . --check-only --script "res://$f" >> check.log 2>&1
           done
+          cat check.log
+          if grep -qE "Parse Error|SCRIPT ERROR|Failed to load script" check.log; then
+            git config user.name "ci-bot"
+            git config user.email "ci@local.invalid"
+            git add -f check.log
+            git commit -q -m "ci: GDScript errors [ci-log]"
+            git push -q origin HEAD:${GITHUB_REF_NAME}
+            echo "Syntax errors found"; exit 1
+          fi
 
       - name: Smoke test (headless, 240 frames)
         run: |
           set +e
           timeout 90 godot --headless --audio-driver Dummy --path . --quit-after 240 res://scenes/House3D.tscn > smoke.log 2>&1
           status=$?
-          tail -n 120 smoke.log
-          if grep -qE "SCRIPT ERROR|Parse Error|Invalid call|Nonexistent function|Cannot call method" smoke.log; then
+          tail -n 160 smoke.log
+          if grep -qE "SCRIPT ERROR|Parse Error|Invalid call|Nonexistent function|Cannot call method|Invalid get index|Trying to call an invalid" smoke.log; then
+            git config user.name "ci-bot"
+            git config user.email "ci@local.invalid"
+            git add -f smoke.log
+            git commit -q -m "ci: smoke test errors [ci-log]"
+            git push -q origin HEAD:${GITHUB_REF_NAME}
             echo "Runtime errors in smoke test"; exit 1
           fi
           echo "Smoke exit status: $status (timeout/quit is expected)"
