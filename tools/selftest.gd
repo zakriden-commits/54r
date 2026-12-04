@@ -108,7 +108,14 @@ func _process(_delta: float) -> void:
 				house._show_ending(false)
 				step = 17
 		17:
-			if t > 730:
+			if t > 710:
+				var inst = house._load_glb_file("res://assets/models/Chair_1.glb")
+				print("SELFTEST: runtime glb loaded=", inst != null)
+				if inst != null:
+					inst.free()
+				step = 18
+		18:
+			if t > 745:
 				print("SELFTEST: OK")
 				get_tree().quit()
 

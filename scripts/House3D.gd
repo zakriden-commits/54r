@@ -472,7 +472,7 @@ func _build_house() -> void:
 	# Лампы
 	_add_lamp(Vector3(0, 2.82, 3.0), Color(1.0, 0.86, 0.68), 1.7, 7.0, true)     # коридор
 	_add_lamp(Vector3(-4.2, 2.82, 3.6), Color(1.0, 0.82, 0.6), 1.9, 9.0, true)  # гостиная
-	_add_lamp(Vector3(-4.4, 2.82, -2.6), Color(1.0, 0.95, 0.85), 1.6, 8.0, false) # кухня
+	_add_lamp(Vector3(-4.4, 2.82, -2.6), Color(1.0, 0.95, 0.85), 2.3, 10.0, false) # кухня
 	_add_lamp(Vector3(4.6, 2.82, -3.4), Color(1.0, 0.76, 0.58), 1.5, 8.0, false)  # спальня
 	_add_lamp(Vector3(4.0, 2.82, 3.6), Color(0.66, 0.62, 0.9), 0.9, 6.0, false)  # детская
 
@@ -579,7 +579,7 @@ func _build_furniture() -> void:
 	add_child(_tv_light)
 
 	# Книжный шкаф у западной стены
-	_prop("Shelf_Large", Vector3(-6.6, 0, 2.4), 90, 0.0, true)
+	_prop("Bookshelf", Vector3(-6.6, 0, 2.4), 90, 0.0, true)
 	# Кресло
 	_prop("Chair_2", Vector3(-6.15, 0, 4.95), 100, 0.0, true)
 	# Торшер
@@ -603,6 +603,14 @@ func _build_furniture() -> void:
 		_prop("Stool", p, 0, 0.47, true)
 	_prop("Plate_1", Vector3(-5.05, 0, -2.35), 0, 0.0, false, 0.565)
 	_prop("Plate_1", Vector3(-3.85, 0, -2.9), 30, 0.0, false, 0.565)
+	# Подсветка рабочей зоны
+	var counter_light := OmniLight3D.new()
+	counter_light.position = Vector3(-5.95, 1.62, -3.1)
+	counter_light.light_color = Color(1.0, 0.9, 0.72)
+	counter_light.light_energy = 0.85
+	counter_light.omni_range = 3.6
+	counter_light.shadow_enabled = false
+	add_child(counter_light)
 	# Кухонный гарнитур вдоль западной стены
 	var run_names := ["Kitchen_Cabinet1", "Kitchen_Oven", "Kitchen_Sink", "Kitchen_2Drawers",
 			"Kitchen_Cabinet1", "Kitchen_2Drawers", "Kitchen_Cabinet1"]
