@@ -116,16 +116,73 @@ def ceiling_fn(x, y, w, h, base):
     return base[0] + v, base[1] + v, base[2] + v
 
 
-def write_wav(path: str, samples, sample_rate: int = 22050) -> None:
+def write_wav(path: str, samples, sample_rate: int = 22050, stereo: bool = False) -> None:
     with wave.open(path, "w") as wf:
-        wf.setnchannels(1)
+        wf.setnchannels(2 if stereo else 1)
         wf.setsampwidth(2)
         wf.setframerate(sample_rate)
         data = bytearray()
-        for s in samples:
-            val = max(-1.0, min(1.0, s))
-            data.extend(struct.pack("<h", int(val * 32767)))
+        if stereo:
+            for l_s, r_s in samples:
+                lv = max(-1.0, min(1.0, l_s))
+                rv = max(-1.0, min(1.0, r_s))
+                data.extend(struct.pack("<hh", int(lv * 32767), int(rv * 32767)))
+        else:
+            for s in samples:
+                val = max(-1.0, min(1.0, s))
+                data.extend(struct.pack("<h", int(val * 32767)))
         wf.writeframes(bytes(data))
+
+
+def gen_stereo_horror_track(path: str, dur: float, mode: str = "lobby") -> None:
+    sr = 44100
+    n = int(sr * dur)
+    data = bytearray(n * 4)
+    lp_l, lp_r = 0.0, 0.0
+    for i in range(n):
+        t = i / sr
+        lfo1 = 0.5 + 0.5 * math.sin(2 * math.pi * 0.07 * t)
+        lfo2 = 0.5 + 0.5 * math.sin(2 * math.pi * 0.11 * t + 1.2)
+        rnd = random.random() * 2 - 1
+        lp_l = lp_l * 0.97 + rnd * 0.03
+        lp_r = lp_r * 0.965 + (random.random() * 2 - 1) * 0.035
+        fade = min(1.0, t * 0.5, (dur - t) * 0.5)
+        if mode == "lobby":
+            base_l = (
+                0.32 * math.sin(2 * math.pi * 46.25 * t)
+                + 0.20 * math.sin(2 * math.pi * 49.0 * t)
+                + 0.14 * lfo1 * math.sin(2 * math.pi * 110.0 * t + math.sin(t * 1.4))
+                + 0.25 * lp_l * lfo2
+            )
+            base_r = (
+                0.32 * math.sin(2 * math.pi * 46.35 * t + 0.4)
+                + 0.20 * math.sin(2 * math.pi * 48.9 * t)
+                + 0.14 * lfo2 * math.sin(2 * math.pi * 103.8 * t + math.cos(t * 1.1))
+                + 0.25 * lp_r * lfo1
+            )
+        else:
+            base_l = 0.14 * math.sin(2 * math.pi * 50.0 * t) + 0.45 * lp_l * (0.4 + 0.6 * lfo1)
+            base_r = 0.14 * math.sin(2 * math.pi * 50.2 * t) + 0.45 * lp_r * (0.4 + 0.6 * lfo2)
+        lv = max(-1.0, min(1.0, base_l * fade * 0.7))
+        rv = max(-1.0, min(1.0, base_r * fade * 0.7))
+        struct.pack_into("<hh", data, i * 4, int(lv * 32767), int(rv * 32767))
+    with wave.open(path, "w") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(bytes(data))
+
+
+def normal_map_fn(x, y, w, h, base):
+    # Subtle PBR normal map perturbation
+    dx = int(28 * math.sin(x * 0.12 + math.cos(y * 0.08)))
+    dy = int(28 * math.cos(y * 0.12 + math.sin(x * 0.08)))
+    return 128 + dx, 128 + dy, 245
+
+
+def roughness_map_fn(x, y, w, h, base):
+    v = int(base[0] + 30 * math.sin(x * 0.05) * math.cos(y * 0.05))
+    return v, v, v
 
 
 def gen_lobby_music(path: str) -> None:
@@ -241,45 +298,69 @@ def gen_horror_sting(path: str) -> None:
 
 
 def main():
+    import sys
+    hd4k = "--hd4k" in sys.argv
     os.makedirs("assets/textures", exist_ok=True)
     os.makedirs("assets/audio/music", exist_ok=True)
     os.makedirs("assets/audio/sfx", exist_ok=True)
 
-    print("Generating 2K PBR textures...")
+    res = 4096 if hd4k else 2048
+    print(f"Generating {'4K' if hd4k else '2K'} PBR textures...")
     write_png(
         "assets/textures/wall_plaster.png",
-        2048,
-        2048,
-        make_tiled_texture(2048, 2048, (88, 86, 74), wall_plaster_fn),
+        res,
+        res,
+        make_tiled_texture(res, res, (88, 86, 74), wall_plaster_fn),
     )
     write_png(
         "assets/textures/floor_wood.png",
-        2048,
-        2048,
-        make_tiled_texture(2048, 2048, (64, 46, 34), floor_wood_fn),
+        res,
+        res,
+        make_tiled_texture(res, res, (64, 46, 34), floor_wood_fn),
     )
     write_png(
         "assets/textures/door_wood.png",
-        1024,
-        2048,
-        make_tiled_texture(1024, 2048, (54, 34, 24), door_wood_fn),
+        res // 2,
+        res,
+        make_tiled_texture(res // 2, res, (54, 34, 24), door_wood_fn),
     )
     write_png(
         "assets/textures/kitchen_tile.png",
-        1024,
-        1024,
-        make_tiled_texture(1024, 1024, (90, 90, 85), kitchen_tile_fn),
+        res if hd4k else 1024,
+        res if hd4k else 1024,
+        make_tiled_texture(res if hd4k else 1024, res if hd4k else 1024, (90, 90, 85), kitchen_tile_fn),
     )
     write_png(
         "assets/textures/ceiling_plaster.png",
-        1024,
-        1024,
-        make_tiled_texture(1024, 1024, (70, 70, 66), ceiling_fn),
+        res if hd4k else 1024,
+        res if hd4k else 1024,
+        make_tiled_texture(res if hd4k else 1024, res if hd4k else 1024, (70, 70, 66), ceiling_fn),
     )
 
-    print("Generating horror music & SFX...")
-    gen_lobby_music("assets/audio/music/lobby_theme.wav")
-    gen_house_ambient("assets/audio/music/house_ambient.wav")
+    if hd4k:
+        print("Generating 4K PBR Normal & Roughness maps...")
+        for name in ("wall_plaster", "floor_wood", "door_wood", "kitchen_tile"):
+            write_png(
+                f"assets/textures/{name}_normal.png",
+                4096,
+                4096,
+                make_tiled_texture(4096, 4096, (128, 128, 255), normal_map_fn),
+            )
+            write_png(
+                f"assets/textures/{name}_roughness.png",
+                4096,
+                4096,
+                make_tiled_texture(4096, 4096, (200, 200, 200), roughness_map_fn),
+            )
+
+        print("Generating 44.1kHz Stereo Horror Soundtrack...")
+        gen_stereo_horror_track("assets/audio/music/lobby_theme.wav", 180.0, "lobby")
+        gen_stereo_horror_track("assets/audio/music/house_ambient.wav", 180.0, "house")
+    else:
+        print("Generating horror music & SFX...")
+        gen_lobby_music("assets/audio/music/lobby_theme.wav")
+        gen_house_ambient("assets/audio/music/house_ambient.wav")
+
     gen_door_knock("assets/audio/sfx/door_knock.wav")
     gen_tv_static("assets/audio/sfx/tv_static.wav")
     gen_footstep("assets/audio/sfx/footstep.wav")

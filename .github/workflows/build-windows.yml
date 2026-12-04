@@ -34,6 +34,11 @@ jobs:
           mv templates_tmp/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
           rm -rf godot.zip templates.tpz templates_tmp
 
+      - name: Generate 4K PBR Textures & 44.1kHz Stereo Horror Soundtrack
+        run: |
+          python3 tools/generate_assets.py --hd4k
+          du -sh assets/
+
       - name: Import Godot Assets
         run: |
           mkdir -p build/windows

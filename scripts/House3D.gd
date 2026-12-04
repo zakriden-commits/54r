@@ -75,6 +75,12 @@ func _make_mat(tex_path: String, uv_scale: Vector3 = Vector3(1, 1, 1), rough: fl
 	var m := StandardMaterial3D.new()
 	if ResourceLoader.exists(tex_path):
 		m.albedo_texture = load(tex_path)
+	var base := tex_path.get_basename()
+	if ResourceLoader.exists(base + "_normal.png"):
+		m.normal_enabled = true
+		m.normal_texture = load(base + "_normal.png")
+	if ResourceLoader.exists(base + "_roughness.png"):
+		m.roughness_texture = load(base + "_roughness.png")
 	m.uv1_scale = uv_scale
 	m.roughness = rough
 	return m
