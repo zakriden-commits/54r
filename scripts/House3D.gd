@@ -146,6 +146,9 @@ func _flat(col: Color, rough: float = 0.9, emit: Color = Color.BLACK, energy: fl
 	var m := StandardMaterial3D.new()
 	m.albedo_color = col
 	m.roughness = rough
+	if col.a < 0.999:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if energy > 0.0:
 		m.emission_enabled = true
 		m.emission = emit
@@ -541,7 +544,7 @@ func _build_furniture() -> void:
 	_prop("Drawer_3", Vector3(-1.75, 0, 3.4), 90, 0.6, true)
 	_box(Vector3(-1.75, 1.0, 3.4), Vector3(0.74, 0.76, 1.0), _flat(Color(0.12, 0.12, 0.13), 0.6), "tv", "[E] Включить телевизор")
 	_decor(Vector3(-2.14, 1.0, 3.4), Vector3(0.04, 0.6, 0.84), glass)
-	var screen_glow := _flat(Color(0.4, 0.6, 0.66), 0.2, Color(0.42, 0.66, 0.75), 2.4)
+	var screen_glow := _flat(Color(0.24, 0.4, 0.46), 0.2, Color(0.32, 0.56, 0.66), 1.15)
 	_decor(Vector3(-2.17, 1.0, 3.4), Vector3(0.015, 0.54, 0.78), screen_glow)
 	_decor(Vector3(-1.75, 1.6, 3.0), Vector3(0.03, 0.5, 0.03), metal, 0.4)
 	_decor(Vector3(-1.75, 1.6, 3.8), Vector3(0.03, 0.5, 0.03), metal, -0.4)
@@ -571,12 +574,12 @@ func _build_furniture() -> void:
 	_prop("Houseplant_1", Vector3(-2.05, 0, 5.35), 0, 0.95, false)
 	_prop("Houseplant_3", Vector3(-6.25, 0, 0.95), 0, 0.8, false)
 	_prop("Trashcan_Small1", Vector3(-1.72, 0, 2.35), 0, 0.36, false)
-	_prop("Drawer_1", Vector3(-2.95, 0, 1.1), 270, 0.62, true)
+	_prop("Drawer_1", Vector3(-2.95, 0, 0.82), 0, 0.62, true)
 
 	# --- КУХНЯ ---
 	_prop("Table_RoundLarge", Vector3(-4.4, 0, -2.6), 0, 0.0, true)
 	for p: Vector3 in [Vector3(-5.0, 0, -1.8), Vector3(-3.8, 0, -1.8), Vector3(-5.0, 0, -3.4), Vector3(-3.8, 0, -3.4)]:
-		_prop("Stool", p, 0, 0.0, true)
+		_prop("Stool", p, 0, 0.47, true)
 	_prop("Plate_1", Vector3(-5.05, 0, -2.35), 0, 0.0, false, 0.565)
 	_prop("Plate_1", Vector3(-3.85, 0, -2.9), 30, 0.0, false, 0.565)
 	# Кухонный гарнитур вдоль западной стены
@@ -596,14 +599,12 @@ func _build_furniture() -> void:
 	# Домашнее растение у окна
 	_prop("Houseplant_3", Vector3(-2.1, 0, -5.35), 0, 0.78, false)
 	_prop("Trashcan_Small1", Vector3(-2.2, 0, -2.05), 0, 0.36, false)
-	_prop("Shelf_Small1", Vector3(-6.6, 0, -0.75), -90, 1.15, true)
 	# Занавеска над окном на кухне (север)
 	_decor(Vector3(-4.6, 2.28, -5.82), Vector3(2.4, 1.15, 0.03), _flat(Color(0.5, 0.44, 0.34), 0.95))
 
 	# --- СПАЛЬНЯ ---
 	_prop("Bed_Single", Vector3(5.2, 0, -4.65), 0, 0.0, true)
 	_zone(Vector3(5.2, 0.42, -4.65), Vector3(1.0, 0.84, 1.95), "bed", "[E] Лечь спать (закончить ночь)")
-	_decor(Vector3(5.2, 0.66, -4.3), Vector3(0.84, 0.05, 1.0), _flat(Color(0.5, 0.2, 0.2), 0.99))
 	# Тумбочка + лампа
 	_prop("NightStand_1", Vector3(3.95, 0, -5.5), 0, 0.0, true)
 	_prop("Light_Desk", Vector3(3.95, 0, -5.5), 180, 0.33, false, 0.412)
@@ -615,6 +616,13 @@ func _build_furniture() -> void:
 	add_child(nl)
 	# Шкаф
 	_prop("Shelf_Large", Vector3(1.68, 0, -2.4), 90, 0.0, true)
+	var wardrobe_fill := OmniLight3D.new()
+	wardrobe_fill.position = Vector3(2.6, 1.9, -2.4)
+	wardrobe_fill.light_color = Color(1.0, 0.82, 0.6)
+	wardrobe_fill.light_energy = 0.55
+	wardrobe_fill.omni_range = 3.2
+	wardrobe_fill.shadow_enabled = false
+	add_child(wardrobe_fill)
 	# Зеркало
 	_decor(Vector3(6.86, 1.6, -1.9), Vector3(0.04, 1.3, 0.85), glass)
 	_decor(Vector3(6.87, 1.6, -1.9), Vector3(0.05, 1.45, 1.0), dark)
@@ -623,8 +631,8 @@ func _build_furniture() -> void:
 	_decor(Vector3(6.83, 1.75, -4.3), Vector3(0.06, 1.5, 0.07), dark)
 	_decor(Vector3(6.83, 1.75, -4.3), Vector3(0.06, 0.07, 1.8), dark)
 	_decor(Vector3(6.7, 2.35, -4.3), Vector3(0.12, 0.06, 1.9), dark)
-	_decor(Vector3(6.74, 1.95, -3.52), Vector3(0.06, 1.32, 0.5), _flat(Color(0.42, 0.38, 0.34), 0.97))
-	_decor(Vector3(6.74, 1.95, -5.08), Vector3(0.06, 1.32, 0.5), _flat(Color(0.42, 0.38, 0.34), 0.97))
+	_decor(Vector3(6.74, 1.9, -3.58), Vector3(0.06, 1.2, 0.34), _flat(Color(0.3, 0.26, 0.22), 0.97))
+	_decor(Vector3(6.74, 1.9, -5.02), Vector3(0.06, 1.2, 0.34), _flat(Color(0.3, 0.26, 0.22), 0.97))
 	_prop("Houseplant_1", Vector3(2.1, 0, -5.35), 0, 0.8, false)
 	# Холодный свет из окна
 	var moon_spill := OmniLight3D.new()
