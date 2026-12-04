@@ -355,7 +355,7 @@ func _load_external_models() -> void:
 			if inst == null:
 				continue
 			var sec := f.get_basename()
-			var pos := EXTERNAL_SLOTS[slot % EXTERNAL_SLOTS.size()]
+			var pos: Vector3 = EXTERNAL_SLOTS[slot % EXTERNAL_SLOTS.size()]
 			var rot := 0.0
 			var fit := 0.9
 			var col := true
