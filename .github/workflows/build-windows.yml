@@ -85,6 +85,8 @@ jobs:
 
       - name: Package Windows Build
         run: |
+          mkdir -p build/windows/models
+          cp models_template/README.txt models_template/models.cfg build/windows/models/
           cd build/windows
           zip -r ../../VPUSTIT_ILI_NET_Windows.zip .
           cd ../..

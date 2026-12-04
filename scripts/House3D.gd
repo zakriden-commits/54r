@@ -46,8 +46,8 @@ var clues: Dictionary = {}  # guest_id -> {"eyes": bool, "breath": bool}
 
 var guest_3d_nodes: Dictionary = {}
 var room_positions: Dictionary = {
-	"Гостиная": Vector3(-4.6, 0.0, 3.9),
-	"Кухня": Vector3(-5.0, 0.0, -1.3),
+	"Гостиная": Vector3(-2.7, 0.0, 4.3),
+	"Кухня": Vector3(-2.35, 0.0, -3.1),
 	"Спальня": Vector3(5.2, 0.0, -3.0)
 }
 var room_names_ru := {
@@ -205,6 +205,177 @@ func _cyl(pos: Vector3, radius: float, height: float, mat: Material) -> MeshInst
 
 
 # ==================================================================
+#  МОДЕЛИ .GLB (CC0, Quaternius) — реальная мебель вместо коробок
+# ==================================================================
+
+var _model_cache: Dictionary = {}
+
+const EXTERNAL_SLOTS := [
+	Vector3(-2.4, 0, 5.35), Vector3(-2.9, 0, 1.15), Vector3(-1.95, 0, 1.75),
+	Vector3(-6.15, 0, -0.55), Vector3(-2.6, 0, -4.9), Vector3(3.1, 0, -1.15),
+	Vector3(2.1, 0, 0.95), Vector3(6.2, 0, 4.9), Vector3(-0.35, 0, 3.55),
+	Vector3(-3.9, 0, 0.95), Vector3(5.9, 0, -1.0), Vector3(4.4, 0, 5.3),
+]
+
+
+func _collect_aabb(node: Node, xf: Transform3D, acc: Array) -> void:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		var box: AABB = (node as MeshInstance3D).get_aabb()
+		var t: Transform3D = xf * (node as Node3D).transform
+		if acc.is_empty():
+			acc.append(t * box)
+		else:
+			acc[0] = (acc[0] as AABB).merge(t * box)
+	for c in node.get_children():
+		var cxf := xf
+		if c is Node3D:
+			cxf = xf * (c as Node3D).transform
+		_collect_aabb(c, cxf, acc)
+
+
+func _local_aabb(node: Node) -> AABB:
+	var acc: Array = []
+	_collect_aabb(node, Transform3D.IDENTITY, acc)
+	if acc.is_empty():
+		return AABB()
+	return acc[0]
+
+
+## Ставит готовую сцену на пол: центрирует по XZ, низ AABB прижат к полу,
+## при fit_h > 0 модель равномерно масштабируется до нужной высоты.
+func _place_glb_node(inst: Node3D, pos: Vector3, rot_deg: float = 0.0,
+		fit_h: float = 0.0, collide: bool = true, lift: float = 0.0,
+		mul: float = 1.0) -> Node3D:
+	var box := _local_aabb(inst)
+	if box.size.length() < 0.0001:
+		inst.queue_free()
+		return null
+	var s := mul
+	if fit_h > 0.01 and box.size.y > 0.001:
+		s = fit_h / box.size.y
+	var outer := Node3D.new()
+	outer.position = pos
+	outer.rotation.y = deg_to_rad(rot_deg)
+	var inner := Node3D.new()
+	inner.scale = Vector3(s, s, s)
+	inner.position = Vector3(-box.get_center().x * s, lift - box.position.y * s, -box.get_center().z * s)
+	inner.add_child(inst)
+	outer.add_child(inner)
+	add_child(outer)
+
+	if collide:
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(maxf(box.size.x * s * 0.92, 0.1),
+				maxf(box.size.y * s, 0.1), maxf(box.size.z * s * 0.92, 0.1))
+		cs.shape = bs
+		cs.position = Vector3(0, bs.size.y * 0.5 + lift, 0)
+		body.add_child(cs)
+		outer.add_child(body)
+	return outer
+
+
+func _model_scene(name: String) -> PackedScene:
+	if _model_cache.has(name):
+		return _model_cache[name] as PackedScene
+	var p := "res://assets/models/%s.glb" % name
+	var sc: PackedScene = null
+	if ResourceLoader.exists(p):
+		sc = load(p) as PackedScene
+	_model_cache[name] = sc
+	return sc
+
+
+## Мебель из встроенного набора. pos — центр по XZ и уровень пола.
+func _prop(name: String, pos: Vector3, rot_deg: float = 0.0, fit_h: float = 0.0,
+		collide: bool = true, lift: float = 0.0, mul: float = 1.0) -> Node3D:
+	var sc := _model_scene(name)
+	if sc == null:
+		return null
+	var inst := sc.instantiate() as Node3D
+	if inst == null:
+		return null
+	return _place_glb_node(inst, pos, rot_deg, fit_h, collide, lift, mul)
+
+
+## Невидимый коллайдер-«зона взаимодействия» (кровать, телевизор и т.п.).
+func _zone(pos: Vector3, sz: Vector3, interact_id: String, prompt: String,
+		rot_y: float = 0.0) -> StaticBody3D:
+	var body := _box(pos, sz, _flat(Color(0.1, 0.1, 0.1)), interact_id, prompt, rot_y)
+	for c in body.get_children():
+		if c is MeshInstance3D:
+			(c as MeshInstance3D).visible = false
+	return body
+
+
+# ==================================================================
+#  ВНЕШНИЕ МОДЕЛИ: папка models/ рядом с .exe или user://models
+# ==================================================================
+
+func _load_glb_file(path: String) -> Node3D:
+	var doc := GLTFDocument.new()
+	var st := GLTFState.new()
+	if doc.append_from_file(path, st) == OK:
+		var scn := doc.generate_scene(st)
+		if scn != null:
+			return scn
+	if ResourceLoader.exists(path):
+		var ps := load(path) as PackedScene
+		if ps != null:
+			return ps.instantiate() as Node3D
+	return null
+
+
+func _external_dirs() -> Array:
+	var out: Array = []
+	var exe_dir := OS.get_executable_path().get_base_dir().path_join("models")
+	if DirAccess.dir_exists_absolute(exe_dir):
+		out.append(exe_dir)
+	var res_dir := ProjectSettings.globalize_path("res://models")
+	if DirAccess.dir_exists_absolute(res_dir):
+		out.append(res_dir)
+	if DirAccess.dir_exists_absolute("user://models"):
+		out.append("user://models")
+	return out
+
+
+func _load_external_models() -> void:
+	var slot := 0
+	var loaded := 0
+	for dir: String in _external_dirs():
+		var files := DirAccess.get_files_at(dir)
+		var cfg := ConfigFile.new()
+		cfg.load(String(dir).path_join("models.cfg"))
+		for f: String in files:
+			var low := f.to_lower()
+			if not (low.ends_with(".glb") or low.ends_with(".gltf")):
+				continue
+			var inst := _load_glb_file(dir.path_join(f))
+			if inst == null:
+				continue
+			var sec := f.get_basename()
+			var pos := EXTERNAL_SLOTS[slot % EXTERNAL_SLOTS.size()]
+			var rot := 0.0
+			var fit := 0.9
+			var col := true
+			if cfg.has_section(sec):
+				var pv = cfg.get_value(sec, "pos", pos)
+				if pv is Vector3:
+					pos = pv
+				rot = float(cfg.get_value(sec, "rot", 0.0))
+				fit = float(cfg.get_value(sec, "height", 0.9))
+				col = bool(cfg.get_value(sec, "collide", true))
+			else:
+				slot += 1
+			if _place_glb_node(inst, pos, rot, fit, col) != null:
+				loaded += 1
+				print("[models] loaded %s -> %s" % [f, str(pos)])
+	if loaded > 0:
+		_toast("Внешние модели: %d шт. расставлены" % loaded, 4.0)
+
+
+# ==================================================================
 #  ГЕОМЕТРИЯ КВАРТИРЫ
 # ==================================================================
 
@@ -327,9 +498,6 @@ func _build_furniture() -> void:
 	var light := _flat(Color(0.42, 0.32, 0.22), 0.8)
 	var metal := _flat(Color(0.52, 0.53, 0.54), 0.32)
 	var brass := _flat(Color(0.72, 0.55, 0.25), 0.28)
-	var fabric := _flat(Color(0.26, 0.13, 0.13), 0.96)
-	var fabric2 := _flat(Color(0.34, 0.24, 0.18), 0.96)
-	var white := _flat(Color(0.78, 0.78, 0.74), 0.55)
 	var glass := _flat(Color(0.05, 0.09, 0.14), 0.08, Color(0.07, 0.13, 0.24), 0.55)
 	var rug := _mat("res://assets/textures/carpet.png", Vector3(1, 1, 1), 0.99)
 
@@ -338,24 +506,19 @@ func _build_furniture() -> void:
 	_decor(Vector3(0, 1.55, 5.79), Vector3(0.055, 0.055, 0.03), brass)   # глазок
 	_decor(Vector3(0.42, 1.08, 5.78), Vector3(0.07, 0.07, 0.07), brass)  # ручка
 	_decor(Vector3(0.42, 1.08, 5.7), Vector3(0.05, 0.05, 0.14), brass)
-	# Филёнки двери (объёмные панели, а не текстура)
 	var door_panel := _flat(Color(0.16, 0.10, 0.07), 0.7)
 	for dz in [0.42, 1.62]:
 		for dx in [-0.3, 0.3]:
 			_decor(Vector3(dx, dz, 5.8), Vector3(0.44, 0.86, 0.03), door_panel)
-	# Цепочка и засов
 	_decor(Vector3(-0.4, 1.65, 5.78), Vector3(0.16, 0.05, 0.05), metal)
 
 	# --- КОРИДОР ---
 	_decor(Vector3(0, 0.012, 2.6), Vector3(1.05, 0.024, 5.4), rug)
-	# Вешалка
 	_decor(Vector3(1.02, 1.75, 4.4), Vector3(0.06, 0.1, 1.5), dark)
 	for i in range(4):
 		_decor(Vector3(0.98, 1.62, 3.8 + i * 0.42), Vector3(0.09, 0.24, 0.05), metal)
-	# Обувница
-	_box(Vector3(-0.96, 0.22, 5.35), Vector3(0.42, 0.44, 0.9), dark)
-	for i in range(3):
-		_decor(Vector3(-0.96, 0.12 + i * 0.14, 5.35), Vector3(0.44, 0.02, 0.86), wood)
+	# Обувная тумба (модель) + пара тапочек
+	_prop("Kitchen_2Drawers", Vector3(-0.86, 0, 5.42), 180, 0.52, true)
 	# Зеркало в коридоре
 	_decor(Vector3(1.13, 1.6, 2.0), Vector3(0.04, 1.0, 0.7), glass)
 	_decor(Vector3(1.14, 1.6, 2.0), Vector3(0.05, 1.1, 0.8), dark)
@@ -364,125 +527,89 @@ func _build_furniture() -> void:
 	_cyl(Vector3(-1.09, 1.85, 1.0), 0.19, 0.05, dark)
 	var clock_face := _cyl(Vector3(-1.12, 1.85, 1.0), 0.16, 0.03, clock)
 	clock_face.rotation.z = PI * 0.5
-	# Ключница на стене
 	_decor(Vector3(-1.1, 1.45, 4.2), Vector3(0.05, 0.4, 0.3), wood)
+	_prop("Houseplant_3", Vector3(0.95, 0, 0.85), 0, 0.62, false)
 
 	# --- ГОСТИНАЯ ---
-	# Диван у южной стены
-	_box(Vector3(-4.6, 0.28, 4.95), Vector3(2.5, 0.56, 0.95), fabric)
-	_box(Vector3(-4.6, 0.85, 5.28), Vector3(2.5, 0.85, 0.24), fabric)
-	_box(Vector3(-3.35, 0.52, 4.95), Vector3(0.22, 0.5, 0.95), fabric)
-	_box(Vector3(-5.85, 0.52, 4.95), Vector3(0.22, 0.5, 0.95), fabric)
-	for i in range(3):
-		_decor(Vector3(-5.35 + i * 0.75, 0.6, 4.86), Vector3(0.62, 0.12, 0.82), fabric2)
-	# Плед
-	_decor(Vector3(-4.0, 0.63, 4.9), Vector3(0.7, 0.04, 0.86), _flat(Color(0.42, 0.36, 0.24), 0.99))
-	# Журнальный столик
-	_box(Vector3(-4.6, 0.22, 3.5), Vector3(1.25, 0.08, 0.75), light)
-	for dx in [-0.52, 0.52]:
-		for dz in [-0.28, 0.28]:
-			_decor(Vector3(-4.6 + dx, 0.1, 3.5 + dz), Vector3(0.07, 0.2, 0.07), dark)
-	_decor(Vector3(-4.75, 0.28, 3.45), Vector3(0.28, 0.04, 0.2), _flat(Color(0.55, 0.48, 0.4), 0.8))
+	_prop("Couch_Large1", Vector3(-4.6, 0, 5.05), 180, 0.0, true)
+	_prop("Table_RoundSmall", Vector3(-4.6, 0, 3.55), 0, 0.0, true)
+	_prop("Plate_1", Vector3(-4.75, 0, 3.4), 0, 0.0, false, 0.578)
+	_prop("Plate_1", Vector3(-4.45, 0, 3.68), 20, 0.0, false, 0.578)
 	# Ковёр
 	_decor(Vector3(-4.4, 0.012, 3.7), Vector3(2.9, 0.024, 2.6), rug)
 	# Телевизор на тумбе у восточной стены
-	_box(Vector3(-1.75, 0.35, 3.4), Vector3(0.62, 0.7, 1.5), dark)
-	_box(Vector3(-1.75, 1.12, 3.4), Vector3(0.74, 0.76, 1.0), _flat(Color(0.12, 0.12, 0.13), 0.6), "tv", "[E] Включить телевизор")
-	_decor(Vector3(-1.4, 1.12, 3.4), Vector3(0.04, 0.6, 0.84), glass)
+	_prop("Drawer_3", Vector3(-1.75, 0, 3.4), 90, 0.6, true)
+	_box(Vector3(-1.75, 1.0, 3.4), Vector3(0.74, 0.76, 1.0), _flat(Color(0.12, 0.12, 0.13), 0.6), "tv", "[E] Включить телевизор")
+	_decor(Vector3(-2.14, 1.0, 3.4), Vector3(0.04, 0.6, 0.84), glass)
 	var screen_glow := _flat(Color(0.4, 0.6, 0.66), 0.2, Color(0.42, 0.66, 0.75), 2.4)
-	_decor(Vector3(-1.37, 1.12, 3.4), Vector3(0.015, 0.54, 0.78), screen_glow)
-	# Антенна
+	_decor(Vector3(-2.17, 1.0, 3.4), Vector3(0.015, 0.54, 0.78), screen_glow)
 	_decor(Vector3(-1.75, 1.6, 3.0), Vector3(0.03, 0.5, 0.03), metal, 0.4)
 	_decor(Vector3(-1.75, 1.6, 3.8), Vector3(0.03, 0.5, 0.03), metal, -0.4)
 
 	_tv_light = OmniLight3D.new()
-	_tv_light.position = Vector3(-1.1, 1.15, 3.4)
+	_tv_light.position = Vector3(-2.5, 1.05, 3.4)
 	_tv_light.light_color = Color(0.42, 0.7, 0.85)
 	_tv_light.light_energy = 1.4
 	_tv_light.omni_range = 4.5
 	_tv_light.shadow_enabled = false
 	add_child(_tv_light)
 
-	# Книжный шкаф
-	_box(Vector3(-6.6, 1.0, 2.4), Vector3(0.42, 2.0, 1.6), dark)
-	for i in range(4):
-		_decor(Vector3(-6.6, 0.28 + i * 0.48, 2.4), Vector3(0.44, 0.04, 1.55), wood)
-		for j in range(7):
-			var bh := 0.22 + (j % 3) * 0.05
-			var bc := Color(0.32 + 0.1 * (j % 4), 0.18 + 0.06 * (j % 3), 0.14)
-			_decor(Vector3(-6.38, 0.3 + i * 0.48 + bh * 0.5, 1.75 + j * 0.2), Vector3(0.16, bh, 0.13), _flat(bc, 0.85))
+	# Книжный шкаф у западной стены
+	_prop("Shelf_Large", Vector3(-6.6, 0, 2.4), 90, 0.0, true)
 	# Кресло
-	_box(Vector3(-6.2, 0.3, 5.0), Vector3(0.9, 0.6, 0.9), fabric2)
-	_box(Vector3(-6.2, 0.78, 5.3), Vector3(0.9, 0.7, 0.2), fabric2)
+	_prop("Chair_2", Vector3(-6.15, 0, 4.95), 100, 0.0, true)
 	# Торшер
-	_decor(Vector3(-6.6, 0.85, 4.2), Vector3(0.05, 1.7, 0.05), metal)
-	_cyl(Vector3(-6.6, 1.72, 4.2), 0.22, 0.24, _flat(Color(0.9, 0.78, 0.55), 0.85, Color(1.0, 0.78, 0.5), 1.2))
+	_prop("Light_Floor1", Vector3(-6.55, 0, 4.15), 0, 1.62, false)
+	_cyl(Vector3(-6.55, 1.66, 4.15), 0.2, 0.05, metal)
 	var fl := OmniLight3D.new()
-	fl.position = Vector3(-6.6, 1.6, 4.2)
+	fl.position = Vector3(-6.55, 1.58, 4.15)
 	fl.light_color = Color(1.0, 0.76, 0.48)
 	fl.light_energy = 1.2
 	fl.omni_range = 5.0
 	fl.shadow_enabled = false
 	add_child(fl)
+	_prop("Houseplant_1", Vector3(-2.05, 0, 5.35), 0, 0.95, false)
 
 	# --- КУХНЯ ---
-	_box(Vector3(-4.4, 0.4, -2.6), Vector3(1.6, 0.06, 1.0), light)
-	_box(Vector3(-4.4, 0.2, -2.6), Vector3(1.4, 0.4, 0.8), wood)
-	for dx in [-0.6, 0.6]:
-		for dz in [-0.35, 0.35]:
-			_decor(Vector3(-4.4 + dx, 0.1, -2.6 + dz), Vector3(0.07, 0.2, 0.07), dark)
-	# Табуретки
-	for p in [Vector3(-5.2, 0, -1.9), Vector3(-3.6, 0, -1.9), Vector3(-5.2, 0, -3.3), Vector3(-3.6, 0, -3.3)]:
-		_box(p + Vector3(0, 0.24, 0), Vector3(0.42, 0.06, 0.42), wood)
-		_decor(p + Vector3(0, 0.12, 0), Vector3(0.06, 0.24, 0.06), dark)
+	_prop("Table_RoundLarge", Vector3(-4.4, 0, -2.6), 0, 0.0, true)
+	for p: Vector3 in [Vector3(-5.0, 0, -1.8), Vector3(-3.8, 0, -1.8), Vector3(-5.0, 0, -3.4), Vector3(-3.8, 0, -3.4)]:
+		_prop("Stool", p, 0, 0.0, true)
+	_prop("Plate_1", Vector3(-5.05, 0, -2.35), 0, 0.0, false, 0.565)
+	_prop("Plate_1", Vector3(-3.85, 0, -2.9), 30, 0.0, false, 0.565)
 	# Кухонный гарнитур вдоль западной стены
-	_box(Vector3(-6.55, 0.45, -2.8), Vector3(0.6, 0.9, 4.0), _flat(Color(0.3, 0.26, 0.2), 0.7))
-	_decor(Vector3(-6.55, 0.92, -2.8), Vector3(0.66, 0.06, 4.1), _flat(Color(0.55, 0.54, 0.5), 0.5))
-	# Мойка
-	_decor(Vector3(-6.5, 0.9, -3.6), Vector3(0.46, 0.08, 0.6), metal)
-	_decor(Vector3(-6.36, 1.16, -3.6), Vector3(0.06, 0.32, 0.06), metal)
+	var run_names := ["Kitchen_Cabinet1", "Kitchen_Oven", "Kitchen_Sink", "Kitchen_2Drawers",
+			"Kitchen_Cabinet1", "Kitchen_2Drawers", "Kitchen_Cabinet1"]
+	var cz := -4.55
+	for i in range(run_names.size()):
+		_prop(run_names[i], Vector3(-6.5, 0, cz), 90, 0.0, true)
+		cz += 0.52
 	# Шкафчики сверху
-	_box(Vector3(-6.55, 2.05, -3.6), Vector3(0.42, 0.85, 2.6), _flat(Color(0.32, 0.28, 0.22), 0.7))
 	for i in range(3):
-		_decor(Vector3(-6.33, 2.05, -4.5 + i * 0.9), Vector3(0.03, 0.7, 0.03), metal)
-	# Плита
-	_decor(Vector3(-6.5, 0.96, -1.2), Vector3(0.55, 0.06, 0.6), _flat(Color(0.13, 0.13, 0.14), 0.4))
-	for i in range(2):
-		_cyl(Vector3(-6.6 + i * 0.2, 1.0, -1.3), 0.1, 0.02, _flat(Color(0.35, 0.35, 0.35), 0.5))
-	# Чайник
-	_cyl(Vector3(-6.45, 1.06, -2.0), 0.13, 0.2, metal)
+		_prop("Kitchen_Cabinet1", Vector3(-6.58, 0, -4.0 + i * 0.55), 90, 0.62, false, 1.42)
+	# Чайник на плите-секции
+	_cyl(Vector3(-6.45, 0.88, -2.05), 0.12, 0.19, metal)
 	# Холодильник
-	_box(Vector3(-6.4, 1.0, -4.9), Vector3(0.75, 2.0, 0.85), white)
-	_decor(Vector3(-6.01, 1.55, -4.9), Vector3(0.03, 0.05, 0.7), metal)
-	_decor(Vector3(-6.01, 1.0, -4.9), Vector3(0.03, 0.05, 0.7), metal)
-	for i in range(4):
-		_decor(Vector3(-6.0, 1.4 + i * 0.13, -5.1), Vector3(0.01, 0.07, 0.07), _flat(Color(0.6, 0.2, 0.2), 0.8))
-	# Хлебница и чашки на столе
-	_cyl(Vector3(-4.75, 0.45, -2.45), 0.07, 0.09, _flat(Color(0.82, 0.8, 0.75), 0.5))
-	_cyl(Vector3(-4.1, 0.45, -2.7), 0.07, 0.09, _flat(Color(0.82, 0.8, 0.75), 0.5))
+	_prop("Kitchen_Fridge", Vector3(-6.45, 0, -5.35), 90, 1.95, true)
+	# Домашнее растение у окна
+	_prop("Houseplant_3", Vector3(-2.1, 0, -5.35), 0, 0.78, false)
 	# Занавеска над окном на кухне (север)
-	_decor(Vector3(-4.6, 2.3, -5.85), Vector3(2.4, 1.1, 0.03), _flat(Color(0.5, 0.44, 0.34), 0.95))
+	_prop("Curtains_Single", Vector3(-4.6, 0, -5.7), 0, 1.9, false, 0.9)
 
 	# --- СПАЛЬНЯ ---
-	# Кровать
-	_box(Vector3(5.2, 0.32, -4.6), Vector3(1.85, 0.5, 2.2), _flat(Color(0.22, 0.18, 0.16), 0.9), "bed", "[E] Лечь спать (закончить ночь)")
-	_box(Vector3(5.2, 0.6, -4.6), Vector3(1.75, 0.16, 2.05), _flat(Color(0.42, 0.36, 0.31), 0.95))
-	_box(Vector3(5.2, 0.78, -5.6), Vector3(1.95, 1.0, 0.16), dark)
-	_decor(Vector3(5.2, 0.72, -5.3), Vector3(1.2, 0.16, 0.4), white)
-	_decor(Vector3(5.2, 0.7, -4.4), Vector3(1.72, 0.06, 1.2), _flat(Color(0.5, 0.2, 0.2), 0.99))
+	_prop("Bed_Single", Vector3(5.2, 0, -4.65), 0, 0.0, true)
+	_zone(Vector3(5.2, 0.42, -4.65), Vector3(1.0, 0.84, 1.95), "bed", "[E] Лечь спать (закончить ночь)")
+	_decor(Vector3(5.2, 0.65, -4.35), Vector3(0.9, 0.05, 1.1), _flat(Color(0.5, 0.2, 0.2), 0.99))
 	# Тумбочка + лампа
-	_box(Vector3(3.8, 0.3, -5.5), Vector3(0.5, 0.6, 0.5), wood)
-	_cyl(Vector3(3.8, 0.75, -5.5), 0.13, 0.3, _flat(Color(0.9, 0.72, 0.5), 0.7, Color(1.0, 0.7, 0.42), 2.2))
+	_prop("NightStand_1", Vector3(3.95, 0, -5.5), 0, 0.0, true)
+	_cyl(Vector3(3.95, 0.55, -5.5), 0.12, 0.28, _flat(Color(0.9, 0.72, 0.5), 0.7, Color(1.0, 0.7, 0.42), 2.2))
 	var nl := OmniLight3D.new()
-	nl.position = Vector3(3.8, 0.85, -5.5)
+	nl.position = Vector3(3.95, 0.68, -5.5)
 	nl.light_color = Color(1.0, 0.68, 0.4)
 	nl.light_energy = 1.1
 	nl.omni_range = 4.0
 	add_child(nl)
 	# Шкаф
-	_box(Vector3(1.6, 1.1, -2.4), Vector3(0.55, 2.2, 1.5), dark)
-	_decor(Vector3(1.34, 1.1, -2.75), Vector3(0.03, 2.0, 0.03), brass)
-	_decor(Vector3(1.34, 1.1, -2.05), Vector3(0.03, 2.0, 0.03), brass)
+	_prop("Shelf_Large", Vector3(1.68, 0, -2.4), 90, 0.0, true)
 	# Зеркало
 	_decor(Vector3(6.86, 1.6, -1.9), Vector3(0.04, 1.3, 0.85), glass)
 	_decor(Vector3(6.87, 1.6, -1.9), Vector3(0.05, 1.45, 1.0), dark)
@@ -490,9 +617,10 @@ func _build_furniture() -> void:
 	_decor(Vector3(6.85, 1.75, -4.3), Vector3(0.04, 1.4, 1.7), glass)
 	_decor(Vector3(6.83, 1.75, -4.3), Vector3(0.06, 1.5, 0.07), dark)
 	_decor(Vector3(6.83, 1.75, -4.3), Vector3(0.06, 0.07, 1.8), dark)
-	_decor(Vector3(6.7, 2.35, -4.3), Vector3(0.12, 0.06, 1.9), dark)  # карниз
-	_decor(Vector3(6.72, 1.95, -3.5), Vector3(0.06, 1.3, 0.5), _flat(Color(0.42, 0.38, 0.34), 0.97))
-	_decor(Vector3(6.72, 1.95, -5.1), Vector3(0.06, 1.3, 0.5), _flat(Color(0.42, 0.38, 0.34), 0.97))
+	_decor(Vector3(6.7, 2.35, -4.3), Vector3(0.12, 0.06, 1.9), dark)
+	_prop("Curtains_Single", Vector3(6.62, 0, -3.55), 90, 1.85, false, 0.85)
+	_prop("Curtains_Single", Vector3(6.62, 0, -5.05), 90, 1.85, false, 0.85)
+	_prop("Houseplant_1", Vector3(2.1, 0, -5.35), 0, 0.8, false)
 	# Холодный свет из окна
 	var moon_spill := OmniLight3D.new()
 	moon_spill.position = Vector3(6.2, 1.7, -4.3)
@@ -512,24 +640,21 @@ func _build_furniture() -> void:
 		_decor(Vector3(2.4 - 0.5 + i * 0.2, 0.8, 3.08), Vector3(0.04, 0.7, 0.04), wood)
 	_decor(Vector3(2.4, 0.55, 2.3), Vector3(0.95, 0.1, 1.4), _flat(Color(0.55, 0.52, 0.48), 0.98))
 	# Кресло-качалка
-	_box(Vector3(5.6, 0.32, 2.2), Vector3(0.7, 0.1, 0.7), wood)
-	_box(Vector3(5.6, 0.72, 2.5), Vector3(0.7, 0.8, 0.1), wood)
-	for i in range(2):
-		_decor(Vector3(5.6, 0.16, 2.2), Vector3(0.08, 0.32, 0.8), wood)
+	_prop("Chair_1", Vector3(5.6, 0, 2.25), 180, 0.0, true)
 	# Ящик с игрушками
 	_box(Vector3(4.6, 0.25, 5.3), Vector3(1.0, 0.5, 0.7), _flat(Color(0.3, 0.24, 0.18), 0.85))
 	for i in range(3):
 		_decor(Vector3(4.3 + i * 0.3, 0.58, 5.3), Vector3(0.18, 0.18, 0.18), _flat(Color(0.55, 0.3 + i * 0.1, 0.25), 0.9))
+	# Ковёр
+	_prop("Carpet_1", Vector3(4.4, 0.005, 3.8), 0, 0.0, false, 0.0, 2.0)
 	# Детские рисунки на стене (жуть)
 	var paper := _flat(Color(0.82, 0.8, 0.7), 0.9)
 	for i in range(4):
 		var py := 1.2 + (i % 2) * 0.55
 		var pz := 3.2 + i * 0.62
 		_decor(Vector3(6.86, py, pz), Vector3(0.02, 0.42, 0.32), paper)
-	# Ковёр
-	_decor(Vector3(4.4, 0.012, 3.8), Vector3(2.4, 0.024, 2.2), rug)
 
-	# --- СВЕТОДИОДЫ/МЕЛОЧИ: фотографии в рамках ---
+	# --- МЕЛОЧИ: фотографии в рамках ---
 	for p in [Vector3(-6.84, 1.9, 0.9), Vector3(-6.84, 1.5, 1.2), Vector3(1.14, 1.75, 5.0)]:
 		_decor(p, Vector3(0.03, 0.4, 0.32), dark)
 		_decor(p + Vector3(0.02, 0, 0), Vector3(0.02, 0.31, 0.24), _flat(Color(0.34, 0.28, 0.2), 0.9))
@@ -537,6 +662,8 @@ func _build_furniture() -> void:
 
 	# Отдельная дверь в ванную для вида (в коридоре, север)
 	_box(Vector3(0, 1.1, -5.8), Vector3(1.0, 2.2, 0.08), door_mat)
+
+	_load_external_models()
 
 
 func _build_rooms_decor() -> void:
