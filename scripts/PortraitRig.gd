@@ -170,8 +170,8 @@ func _draw() -> void:
 
 	# --- объём волос (под лицом) ---
 	if not hood and style != "bald":
-		_ell(hc + Vector2(0, -fh * 0.30), Vector2(fw + 13, fh * 0.82), hair.darkened(0.12))
-		_ell(hc + Vector2(0, -fh * 0.52), Vector2(fw + 6, fh * 0.42), hair)
+		_ell(hc + Vector2(0, -fh * 0.56), Vector2(fw + 7, fh * 0.58), hair.darkened(0.10))
+		_ell(hc + Vector2(0, -fh * 0.62), Vector2(fw + 3, fh * 0.38), hair)
 
 	# --- шея ---
 	var neck := PackedVector2Array([
@@ -343,21 +343,21 @@ func _draw_hair_front(hc: Vector2, fw: float, fh: float, hair: Color, style: Str
 		return
 
 	# Пряди, спадающие на лоб — простые четырёхугольники (всегда корректны)
-	var locks := 7
+	var locks := 6
 	for i in range(locks):
 		var k0 := float(i) / float(locks)
 		var k1 := float(i + 1) / float(locks)
-		var x0 := fw - k0 * 2.0 * fw
-		var x1 := fw - k1 * 2.0 * fw
-		var len0 := 20.0 + sin(i * 1.9 + 0.6) * 15.0 + (14.0 if i % 3 == 0 else 0.0)
-		var len1 := 20.0 + sin((i + 1) * 1.9 + 0.6) * 15.0 + (14.0 if (i + 1) % 3 == 0 else 0.0)
+		var x0 := fw + 4.0 - k0 * (2.0 * fw + 8.0)
+		var x1 := fw + 4.0 - k1 * (2.0 * fw + 8.0)
+		var len0 := 52.0 + sin(i * 2.3 + 0.4) * 22.0
+		var len1 := 52.0 + sin((i + 1) * 2.3 + 0.4) * 22.0
 		var quad := PackedVector2Array([
-			hc + Vector2(x0, -fh * 0.62),
-			hc + Vector2(x1, -fh * 0.62),
-			hc + Vector2(x1, -fh * 0.34 + len1),
-			hc + Vector2(x0, -fh * 0.34 + len0),
+			hc + Vector2(x0, -fh * 1.04),
+			hc + Vector2(x1, -fh * 1.04),
+			hc + Vector2(x1, -fh * 0.92 + len1),
+			hc + Vector2(x0, -fh * 0.92 + len0),
 		])
-		_grad_fill(quad, hc + Vector2(0, -fh * 0.6), 220.0, hair.lightened(0.05), hair.darkened(0.4))
+		_grad_fill(quad, hc + Vector2(0, -fh * 0.55), 260.0, hair.lightened(0.06), hair.darkened(0.42))
 
 	if style == "long":
 		for side in [-1.0, 1.0]:
