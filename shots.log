@@ -24,8 +24,7 @@ SHOT: 02_hallway.png 1280x720
 SHOT: 03_living_room.png 1280x720
 SHOT: 03b_tv_corner.png 1280x720
 SHOT: 04_kitchen.png 1280x720
-BIGGEST @MeshInstance3D@47 area=168
-SHOT: 04c_kitchen_nofloor.png 1280x720
+SHOT: 04c_kitchen_nobigmeshes.png 1280x720
 SHOT: 04b_kitchen_test_light.png 1280x720
 SHOT: 05_bedroom.png 1280x720
 SHOT: 06_tv.png 1280x720
